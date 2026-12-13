@@ -3246,13 +3246,14 @@ function patchUserscriptHostContentBridge(source) {
 
 // This bridge is installed after the host content bridge and lifecycle guard.
 // Keep the upstream engine's paragraph callback by calling its own bounded
-// traversal wrapper (w9/A9 in 1.33.x, $M in 1.34.x, z8 in 1.35.1).
+// traversal wrapper (w9/A9 in 1.33.x, $M in 1.34.x, z8 in 1.35.x).
 const REGION_BRIDGE_SHAPES = {
   "1.33.2": { engine: "Ve", marks: "ur", stopped: "Yr", wrapper: "w9", traverse: "Ap", timing: "(?:bp|Tp)", context: "Ci", entryCondition: "Yr()" },
   "1.33.3": { engine: "Ve", marks: "ur", stopped: "Yr", wrapper: "A9", traverse: "Mp", timing: "(?:bp|Tp)", context: "Ci", entryCondition: "Yr()" },
   "1.34.x": { engine: "He", marks: "sr", stopped: "ei", wrapper: "$M", traverse: "Of", timing: "pf", context: "Di", entryCondition: "ei()||n?.shouldContinue?.()===!1" },
   "1.34.4": { engine: "He", marks: "sr", stopped: "ei", wrapper: "$M", traverse: "Ff", timing: "hf", context: "Di", entryCondition: "ei()||n?.shouldContinue?.()===!1" },
   "1.35.1": { engine: "Qe", marks: "wr", stopped: "bi", wrapper: "z8", traverse: "A0", timing: "r0", context: "Xi", entryCondition: "bi()||n?.shouldContinue?.()===!1" },
+  "1.35.2": { engine: "Qe", marks: "wr", stopped: "bi", wrapper: "z8", traverse: "E0", timing: "o0", context: "Xi", entryCondition: "bi()||n?.shouldContinue?.()===!1" },
 };
 
 function patchUserscriptHostRegionBridge(source) {
@@ -3382,7 +3383,7 @@ function patchLegacyHostRegionBridge(source) {
 }
 
 // These lifecycle boundaries were inspected in the registered official
-// 1.33.x, 1.34.x and 1.35.1 runtimes. Capture names, but require the profile's
+// 1.33.x, 1.34.x, 1.35.1 and 1.35.2 runtimes. Capture names, but require the profile's
 // full call shape before editing a source.
 const LIFECYCLE_GUARD_SHAPE_133 = {
   parser: new RegExp("function (" + JS_IDENTIFIER + ")\\(e\\)\\{if\\(!e\\)return\\{state:void 0,trigger:void 0,startedAt:void 0,documentTerminologyInput:void 0\\}"),
@@ -3427,12 +3428,19 @@ const LIFECYCLE_GUARD_SHAPE_1351 = {
   beforeGate: function (gate) { return new RegExp("if\\(" + JS_IDENTIFIER + "\\(a\\),await " + JS_IDENTIFIER + "\\(a,g,f\\)\\|\\|await " + JS_IDENTIFIER + "\\(a,f\\)\\)return;let h,b=await " + escapeRegExp(gate) + "\\(\\{"); },
   recursionTail: "...d===!1?{enableObserver:!1}:{}})};",
 };
+// 1.35.2 keeps the 1.35.1 call shape and renames the trigger normalizer the
+// invocation passes to translatePage ($X; XX in 1.35.1).
+const LIFECYCLE_GUARD_SHAPE_1352 = {
+  ...LIFECYCLE_GUARD_SHAPE_1351,
+  invocation: new RegExp(escapeRegExp('await js("translatePage")(r,{trigger:$X(t),...t?.enableObserver===!1?{enableObserver:!1}:{},...i!==void 0?{documentTerminologyInput:i}:{}})')),
+};
 const LIFECYCLE_GUARD_SHAPES = {
   "1.33.2": LIFECYCLE_GUARD_SHAPE_133,
   "1.33.3": LIFECYCLE_GUARD_SHAPE_133,
   "1.34.x": LIFECYCLE_GUARD_SHAPE_134,
   "1.34.4": LIFECYCLE_GUARD_SHAPE_1344,
   "1.35.1": LIFECYCLE_GUARD_SHAPE_1351,
+  "1.35.2": LIFECYCLE_GUARD_SHAPE_1352,
 };
 function patchUserscriptHostLifecycleGuard(source) {
   if (typeof source !== "string") return unchanged(source, "invalid-source");
@@ -3621,6 +3629,12 @@ const SUPPORTED_OFFICIAL_RUNTIME_VERSION = "1.35.1";
 // were confirmed to hold across the family, and each one still has to pass its
 // own anchor probe.
 const RUNTIME_COMPAT_MATRIX = [
+  {
+    version: "1.35.2",
+    profile: "1.35.2",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
   {
     version: "1.35.1",
     profile: "1.35.1",

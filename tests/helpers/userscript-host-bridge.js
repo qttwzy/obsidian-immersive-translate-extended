@@ -54,6 +54,7 @@ const REGION_FIXTURE_SHAPES = {
   "1.34.1": { wrapper: "$M", traverser: "Of", timer: "pf", marks: "sr", stopped: "ei", engine: "He", context: "Di", entry: "ei()||n?.shouldContinue?.()===!1" },
   "1.34.4": { wrapper: "$M", traverser: "Ff", timer: "hf", marks: "sr", stopped: "ei", engine: "He", context: "Di", entry: "ei()||n?.shouldContinue?.()===!1" },
   "1.35.1": { wrapper: "z8", traverser: "A0", timer: "r0", marks: "wr", stopped: "bi", engine: "Qe", context: "Xi", entry: "bi()||n?.shouldContinue?.()===!1" },
+  "1.35.2": { wrapper: "z8", traverser: "E0", timer: "o0", marks: "wr", stopped: "bi", engine: "Qe", context: "Xi", entry: "bi()||n?.shouldContinue?.()===!1" },
 };
 
 function hostRegionBridgeFixture(version = "1.33.2") {
@@ -127,6 +128,15 @@ function nextPage(){}
 `;
 }
 
+// Reduced executable copy of the 1.35.2 call shape: 1.35.2 keeps the 1.35.1
+// body and renames the trigger normalizer the handler passes to translatePage.
+function actual1352HostLifecycleFixture() {
+  return actual1351HostLifecycleFixture()
+    .replace("// @version 1.35.1", "// @version 1.35.2")
+    .replace("const XX=t=>t?.trigger,", "const $X=t=>t?.trigger,")
+    .replace("trigger:XX(t)", "trigger:$X(t)");
+}
+
 function legacyHostRegionBridgeFixture() {
   return [
     "// @version 1.32.10",
@@ -152,6 +162,7 @@ module.exports = {
   actual1341HostLifecycleFixture,
   actual1344HostLifecycleFixture,
   actual1351HostLifecycleFixture,
+  actual1352HostLifecycleFixture,
   legacyHostRegionBridgeFixture,
   hostRegionBridgeFixture,
   renamedTransportHostBridgeFixture,
