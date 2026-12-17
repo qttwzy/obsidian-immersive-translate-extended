@@ -55,18 +55,28 @@ const REGION_FIXTURE_SHAPES = {
   "1.34.4": { wrapper: "$M", traverser: "Ff", timer: "hf", marks: "sr", stopped: "ei", engine: "He", context: "Di", entry: "ei()||n?.shouldContinue?.()===!1" },
   "1.35.1": { wrapper: "z8", traverser: "A0", timer: "r0", marks: "wr", stopped: "bi", engine: "Qe", context: "Xi", entry: "bi()||n?.shouldContinue?.()===!1" },
   "1.35.2": { wrapper: "z8", traverser: "E0", timer: "o0", marks: "wr", stopped: "bi", engine: "Qe", context: "Xi", entry: "bi()||n?.shouldContinue?.()===!1" },
+  "1.35.3": { wrapper: "V8", traverser: "E0", timer: "o0", marks: "wr", stopped: "bi", engine: "Qe", context: "Xi", entry: "bi()||n?.shouldContinue?.()===!1" },
+  "1.35.4": { wrapper: "H8", traverser: "E0", timer: "o0", marks: "wr", stopped: "bi", engine: "Qe", context: "Xi", entry: "bi()||n?.shouldContinue?.()===!1" },
+  "1.36.2": { wrapper: "UM", traverser: "Fy", timer: "iy", marks: "jr", stopped: "Pr", engine: "Ye", context: "Si", entry: "Pr()||n?.shouldContinue?.()===!1", deferred: true },
+  "1.36.3": { wrapper: "zM", traverser: "zy", timer: "sy", marks: "_r", stopped: "Nr", engine: "Ye", context: "Si", entry: "Nr()||n?.shouldContinue?.()===!1", deferred: true },
+  "1.36.4": { wrapper: "YM", traverser: "Gy", timer: "cy", marks: "_r", stopped: "Nr", engine: "Ye", context: "Si", entry: "Nr()||n?.shouldContinue?.()===!1", deferred: true },
 };
 
 function hostRegionBridgeFixture(version = "1.33.2") {
   const shape = REGION_FIXTURE_SHAPES[version] || REGION_FIXTURE_SHAPES["1.33.2"];
-  const { wrapper, traverser, timer, marks, stopped, engine, context, entry } = shape;
+  const { wrapper, traverser, timer, marks, stopped, engine, context, entry, deferred } = shape;
+  // 1.36.2 collects paragraph parses only when the caller asks to wait for
+  // them; the fixture echoes that option into the traversal request.
+  const wrapperBody = deferred
+    ? `let i=${context}(e.ctx),o=n?.waitForParagraphs?[]:void 0,a=r!=="initial-viewport"&&r!=="hotkey-hover"&&controls.defer?.()?controls.defer():void 0;await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:i,shouldContinue:n?.shouldContinue,waitForParagraphs:n?.waitForParagraphs,shouldDeferSubtree:a,performancePhase:r,onParagraph:async s=>{if(n?.shouldContinue?.()===!1)return;let c=(async()=>{if(n?.shouldParseParagraph&&!n.shouldParseParagraph(s).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(s??null);await controls.onParagraph?.(s)})();o?.push(c),await c},engineCtx:e})),o&&await Promise.all(o)}`
+    : `let i=${context}(e.ctx);await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:i,shouldContinue:n?.shouldContinue,performancePhase:r,onParagraph:async o=>{if(n?.shouldContinue?.()===!1)return;if(n?.shouldParseParagraph&&!n.shouldParseParagraph(o).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(o??null);await controls.onParagraph?.(o)},engineCtx:e}))}`;
   return `// @version ${version}
 const document=controls.document,globalThis=controls.globalObject,${marks}=controls.ur,${stopped}=controls.Yr;
 let ${engine}=controls.engine;
 const ${context}=()=>({}),${timer}=async(_name,callback)=>await callback();
 function ${traverser}(request){return controls.scan(request)}
 if(${engine}){${engine}.traverseContent=${traverser},${engine}.walkContainer=${traverser}}
-async function ${wrapper}(e,t,n,r){if(${entry})return;let i=${context}(e.ctx);await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:i,shouldContinue:n?.shouldContinue,performancePhase:r,onParagraph:async o=>{if(n?.shouldContinue?.()===!1)return;if(n?.shouldParseParagraph&&!n.shouldParseParagraph(o).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(o??null);await controls.onParagraph?.(o)},engineCtx:e}))}
+async function ${wrapper}(e,t,n,r){if(${entry})return;${wrapperBody}
 /* __imtHostLifecycleGuardV1 */
 async function hostHandler(e,t){const calls=[],r=e,Ae=async()=>({ok:true}),E1t=async()=>{},td=()=>{};let i;try{let o=JSON.parse(typeof t==="string"?t:t.detail||"{}");if(o&&o.type){if(o.type==="noop"){}else if(o.type==="translatePage")await E1t(r,o.data);else if(o.type==="getAsyncTranslationServiceList"){}else if(o.type==="switchTranslationMode"){}else Ae("content",o.type);i!==void 0&&o.id&&td(o.type,i,o.id)}}catch(error){throw error}return i}
 `;
@@ -137,6 +147,51 @@ function actual1352HostLifecycleFixture() {
     .replace("trigger:XX(t)", "trigger:$X(t)");
 }
 
+// Reduced executable copies of the 1.35.3 and 1.35.4 call shapes: each keeps
+// the 1.35.1 body and renames the observer pause helper, the dispatcher and
+// the trigger normalizer the handler passes to translatePage.
+function actual1353HostLifecycleFixture() {
+  return actual1351HostLifecycleFixture()
+    .replace("// @version 1.35.1", "// @version 1.35.3")
+    .replaceAll("W8", "Q8")
+    .replace("const XX=t=>t?.trigger,", "const e$=t=>t?.trigger,")
+    .replace("trigger:XX(t)", "trigger:e$(t)");
+}
+
+function actual1354HostLifecycleFixture() {
+  return actual1351HostLifecycleFixture()
+    .replace("// @version 1.35.1", "// @version 1.35.4")
+    .replaceAll("W8", "Y8")
+    .replace("const XX=t=>t?.trigger,js=name=>", "const r$=t=>t?.trigger,Us=name=>")
+    .replace('await js("translatePage")(r,{trigger:XX(t)', 'await Us("translatePage")(r,{trigger:r$(t)');
+}
+
+// Reduced executable copy of the 1.36.4 hWt -> pa -> Y0e call shape. The page
+// carries a float-ball start id, asks s4 whether that start was superseded,
+// and hands the same predicate to the gate as isCancelled. The restore reuses
+// a translated page's engine context and awaits a new one otherwise.
+function actual1364HostLifecycleFixture() {
+  return `// @version 1.36.4
+const events=controls.events;
+const ZXe=controls.R9e,mn=controls.Yt,Ar=()=>"test:";
+const Vt=()=>"Translated",Vu=()=>controls.engine?.(),BR=()=>undefined;
+const IJe=()=>true,dU=()=>{},q$e=async()=>false,W$e=async()=>false;
+const zxe=()=>{events.push("startSession");controls.onStartSession?.();return{session_id:"session"}};
+const ele=t=>t?.trigger,Al=name=>name==="translatePage"?pa:()=>{};
+const s4=e=>controls.superseded?.(e)===!0;
+function GWt(e){if(!e)return{state:void 0,trigger:void 0,startedAt:void 0,floatBallStartId:void 0,documentTerminologyInput:void 0,enableObserver:void 0};let{trigger:t,startedAt:n,floatBallStartId:r,documentTerminologyInput:i,enableObserver:o,...a}=e;return{state:Object.keys(a).length?a:void 0,trigger:t,startedAt:n,floatBallStartId:r,documentTerminologyInput:i,enableObserver:o}}
+function nextParser(){}
+async function hWt(e,t){let n=t?.enableObserver===!1?BR():void 0;try{let r=await ZXe(e,t),i;return await Al("translatePage")(r,{trigger:ele(t),...t?.enableObserver===!1?{enableObserver:!1}:{},...i!==void 0?{documentTerminologyInput:i}:{}}),r}finally{n?.()}}
+function nextHandler(){}
+async function Y0e({isCancelled:e,passGate:t,preparePreviousPage:n,prepareCurrentPage:r,startSession:i}){if(!(e?.()||!await t()||e?.())&&(await n(),!e?.()))return r(),i()}
+function nextGate(){}
+async function Ng(e=!1){events.push(["restore-request",e]);let n=(Vt()!=="Original"?Vu()?.ctx:void 0)??await mn(Ar(),{});controls.onRestore?.(e)}
+function nextRestore(){}
+async function pa(e,t){let n=t?.enableObserver===!1?BR():void 0;try{let r=globalThis.performance?.now?.()??Date.now(),i=Date.now(),o=globalThis.self===globalThis.top;let a=e,{state:s,trigger:l,startedAt:u,floatBallStartId:c,documentTerminologyInput:d,enableObserver:g}=GWt(t),p=c===void 0?void 0:()=>s4(c);if(p?.())return;let f=typeof l=="string"?l:"unknown";let b;if(s){let C=globalThis.performance?.now?.()??Date.now();try{a=await mn(Ar(),s)}finally{b=(globalThis.performance?.now?.()??Date.now())-C}}if(p?.()||!IJe(a.translationService,a.targetLanguage,a.config))return;let v=C=>{pa(e,{...s,...C,...l?{trigger:l}:{},...u?{startedAt:u}:{},floatBallStartId:c,...d!==void 0?{documentTerminologyInput:d}:{},...g===!1?{enableObserver:!1}:{}})};if(dU(a),await q$e(a,f,v)||p?.()||await W$e(a,v))return;let S,w=await Y0e({isCancelled:p,passGate:async()=>{let retry={onRetry:()=>(pa(e,t),!0)};controls.onRetry?.(retry.onRetry);return(await controls.ao()).allowed},preparePreviousPage:async()=>{Vt()!=="Original"&&await Ng(!0)},prepareCurrentPage:()=>{events.push("prepareCurrentPage")},startSession:()=>zxe(a,{trigger:f})});if(!w)return;let x=w.session_id;events.push("session");return w}finally{n?.()}}
+function nextPage(){}
+`;
+}
+
 function legacyHostRegionBridgeFixture() {
   return [
     "// @version 1.32.10",
@@ -163,6 +218,9 @@ module.exports = {
   actual1344HostLifecycleFixture,
   actual1351HostLifecycleFixture,
   actual1352HostLifecycleFixture,
+  actual1353HostLifecycleFixture,
+  actual1354HostLifecycleFixture,
+  actual1364HostLifecycleFixture,
   legacyHostRegionBridgeFixture,
   hostRegionBridgeFixture,
   renamedTransportHostBridgeFixture,

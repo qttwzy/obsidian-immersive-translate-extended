@@ -21,6 +21,9 @@ const {
   actual1344HostLifecycleFixture,
   actual1351HostLifecycleFixture,
   actual1352HostLifecycleFixture,
+  actual1353HostLifecycleFixture,
+  actual1354HostLifecycleFixture,
+  actual1364HostLifecycleFixture,
   hostBridgeFixture,
   hostRegionBridgeFixture,
   legacyHostRegionBridgeFixture,
@@ -45,7 +48,8 @@ function lifecycleHarness(overrides = {}, source = actual1332HostLifecycleFixtur
   };
   const result = patchUserscriptHostLifecycleGuard(source);
   assert.equal(result.changed, true);
-  const names = /^\/\/ @version 1\.35\.[12]\b/.test(source) ? ["E8t", "qo"] :
+  const names = /^\/\/ @version 1\.36\./.test(source) ? ["hWt", "pa"] :
+    /^\/\/ @version 1\.35\.[1-4]\b/.test(source) ? ["E8t", "qo"] :
     /^\/\/ @version 1\.34\./.test(source) ? ["bSt", "vo"] : ["k1t", "fo"];
   const runtime = new Function("controls", result.source + "\nreturn {" + names.join(",") + "};")(controls);
   return { events, handler: runtime[names[0]], page: runtime[names[1]], k1t: runtime[names[0]], fo: runtime[names[1]], result };
@@ -509,7 +513,7 @@ test("an old asynchronous previous-page restore cannot clear a reopened child se
   } finally { delete globalThis.__imtHostTranslationPolicy; }
 });
 
-for (const version of ["1.33.2", "1.33.3", "1.34.1", "1.34.4", "1.35.1", "1.35.2"]) {
+for (const version of ["1.33.2", "1.33.3", "1.34.1", "1.34.4", "1.35.1", "1.35.2", "1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4"]) {
   test(`region bridge ${version} scans only a new subtree and leaves old translation in place`, async () => {
     const h = regionHarness(version);
     const root = h.element(null, { marked: true });
@@ -688,6 +692,124 @@ test("the 1.35.2 region bridge forwards cancellation into the upstream traversal
   h.policy.generation++;
   assert.equal(scan.shouldContinue(), false);
 });
+
+for (const [version, fixture, stale] of [
+  ["1.35.3", actual1353HostLifecycleFixture, ["trigger:e$(t)", "trigger:XX(t)"]],
+  ["1.35.4", actual1354HostLifecycleFixture, ["trigger:r$(t)", "trigger:XX(t)"]],
+]) {
+  test(`the ${version} lifecycle guard preserves the upstream restore flag and host generation`, async () => {
+    const policy = { active: true, generation: 5 };
+    globalThis.__imtHostTranslationPolicy = policy;
+    try {
+      const restored = [];
+      const h = lifecycleHarness({ onRestore: flag => restored.push(flag) }, fixture());
+      await h.handler({ translationService: "test", targetLanguage: "en", config: {} }, { trigger: "host", __imtHostGeneration: 5 });
+      assert.deepEqual(restored, [true]);
+      assert.deepEqual(h.events, [["restore-request", true], "prepareCurrentPage", "startSession", "session"]);
+      assert.deepEqual(patchUserscriptHostLifecycleGuard(h.result.source), { source: h.result.source, changed: false, reason: "already-patched" });
+      h.events.length = 0;
+      await h.handler({}, { trigger: "host", __imtHostGeneration: 4 });
+      assert.deepEqual(h.events, []);
+    } finally { delete globalThis.__imtHostTranslationPolicy; }
+  });
+
+  test(`the ${version} profile pins the renamed trigger normalizer`, () => {
+    const renamed = fixture().replace(stale[0], stale[1]);
+    assert.deepEqual(patchUserscriptHostLifecycleGuard(renamed), { source: renamed, changed: false, reason: "anchor-not-found" });
+  });
+}
+
+test("the 1.36.4 lifecycle guard preserves the upstream restore flag and host generation", async () => {
+  const policy = { active: true, generation: 5 };
+  globalThis.__imtHostTranslationPolicy = policy;
+  try {
+    const restored = [];
+    const h = lifecycleHarness({ onRestore: flag => restored.push(flag) }, actual1364HostLifecycleFixture());
+    await h.handler({ translationService: "test", targetLanguage: "en", config: {} }, { trigger: "host", __imtHostGeneration: 5 });
+    assert.deepEqual(restored, [true]);
+    assert.deepEqual(h.events, [["restore-request", true], "prepareCurrentPage", "startSession", "session"]);
+    assert.deepEqual(patchUserscriptHostLifecycleGuard(h.result.source), { source: h.result.source, changed: false, reason: "already-patched" });
+    h.events.length = 0;
+    await h.handler({}, { trigger: "host", __imtHostGeneration: 4 });
+    assert.deepEqual(h.events, []);
+  } finally { delete globalThis.__imtHostTranslationPolicy; }
+});
+
+test("the 1.36.4 lifecycle guard stops a stopped host after passGate resumes", async () => {
+  const gate = deferred();
+  const policy = { active: true, generation: 3 };
+  globalThis.__imtHostTranslationPolicy = policy;
+  try {
+    const h = lifecycleHarness({ ao: () => gate.promise }, actual1364HostLifecycleFixture());
+    const task = h.page({ translationService: "test", targetLanguage: "en", config: {} }, { trigger: "host", __imtHostGeneration: 3 });
+    await new Promise(resolve => setImmediate(resolve));
+    policy.active = false;
+    policy.generation++;
+    gate.resolve({ allowed: true });
+    await task;
+    assert.deepEqual(h.events, []);
+  } finally { delete globalThis.__imtHostTranslationPolicy; }
+});
+
+test("the 1.36.4 lifecycle guard keeps the upstream float-ball cancellation", async () => {
+  const gate = deferred();
+  const policy = { active: true, generation: 3 };
+  globalThis.__imtHostTranslationPolicy = policy;
+  try {
+    let superseded = false;
+    const h = lifecycleHarness({ ao: () => gate.promise, superseded: () => superseded }, actual1364HostLifecycleFixture());
+    const task = h.page({ translationService: "test", targetLanguage: "en", config: {} }, { trigger: "host", floatBallStartId: 1, __imtHostGeneration: 3 });
+    await new Promise(resolve => setImmediate(resolve));
+    superseded = true;
+    gate.resolve({ allowed: true });
+    await task;
+    assert.deepEqual(h.events, []);
+    superseded = false;
+    await h.page({ translationService: "test", targetLanguage: "en", config: {} }, { trigger: "host", floatBallStartId: 2, __imtHostGeneration: 3 });
+    assert.deepEqual(h.events, [["restore-request", true], "prepareCurrentPage", "startSession", "session"]);
+  } finally { delete globalThis.__imtHostTranslationPolicy; }
+});
+
+test("an old 1.36.4 restore cannot clear a reopened host session", async () => {
+  const previous = deferred();
+  const policy = { active: true, generation: 5 };
+  globalThis.__imtHostTranslationPolicy = policy;
+  try {
+    const restored = [];
+    const h = lifecycleHarness({ Yt: () => previous.promise, onRestore: flag => restored.push(flag) }, actual1364HostLifecycleFixture());
+    const task = h.page({ translationService: "test", targetLanguage: "en", config: {} }, { __imtHostGeneration: 5 });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(h.events, [["restore-request", true]]);
+    policy.generation++;
+    previous.resolve({ rule: {} });
+    await task;
+    assert.deepEqual(restored, []);
+    assert.deepEqual(h.events, [["restore-request", true]]);
+  } finally { delete globalThis.__imtHostTranslationPolicy; }
+});
+
+test("the 1.36.4 profile pins the renamed trigger normalizer and the float-ball check", () => {
+  for (const [from, to] of [["trigger:ele(t)", "trigger:Qse(t)"], ["()=>s4(c)", "()=>n4(c)"]]) {
+    const renamed = actual1364HostLifecycleFixture().replace(from, to);
+    assert.deepEqual(patchUserscriptHostLifecycleGuard(renamed), { source: renamed, changed: false, reason: "anchor-not-found" });
+  }
+  assert.equal(patchUserscriptHostLifecycleGuard(actual1364HostLifecycleFixture()).changed, true);
+});
+
+for (const version of ["1.36.2", "1.36.3", "1.36.4"]) {
+  test(`the ${version} region bridge waits for paragraph parses and forwards cancellation`, async () => {
+    const h = regionHarness(version);
+    const root = h.element();
+    h.document.roots.set(".vertical-tab-content", [root]);
+    assert.equal((await h.send({ regions: ["settings-content"], __imtHostGeneration: 7 })).success, true);
+    const scan = h.scans[0];
+    assert.equal(scan.waitForParagraphs, true);
+    assert.equal(scan.shouldContinue(), true);
+    h.policy.active = false;
+    h.policy.generation++;
+    assert.equal(scan.shouldContinue(), false);
+  });
+}
 
 test("legacy 1.32.10 host runtime accepts the regional bridge patch", () => {
   const source = legacyHostRegionBridgeFixture();

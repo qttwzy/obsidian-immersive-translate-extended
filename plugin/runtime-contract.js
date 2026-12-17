@@ -22,6 +22,36 @@ const SUPPORTED_OFFICIAL_RUNTIME_VERSION = "1.35.1";
 // own anchor probe.
 const RUNTIME_COMPAT_MATRIX = [
   {
+    version: "1.36.4",
+    profile: "1.36.4",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
+  {
+    version: "1.36.3",
+    profile: "1.36.3",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
+  {
+    version: "1.36.2",
+    profile: "1.36.2",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
+  {
+    version: "1.35.4",
+    profile: "1.35.4",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
+  {
+    version: "1.35.3",
+    profile: "1.35.3",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
+  {
     version: "1.35.2",
     profile: "1.35.2",
     evidence: "official-script",

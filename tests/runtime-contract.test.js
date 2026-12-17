@@ -123,6 +123,21 @@ test("the 1.35.2 profile registers the current official runtime from its officia
   assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.35.1");
 });
 
+for (const version of ["1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4"]) {
+  test(`the ${version} profile registers the official runtime from its official script`, () => {
+    const resolved = resolveRuntimeCompatibility(version);
+    assert.equal(resolved.known, true);
+    assert.equal(resolved.profile, version);
+    assert.equal(resolved.evidence, "official-script");
+    assert.deepEqual(resolved.capabilities, { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false });
+  });
+}
+
+test("1.36.1 stays unregistered because its lifecycle anchor is ambiguous", () => {
+  assert.equal(resolveRuntimeCompatibility("1.36.1").known, false);
+  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.35.1");
+});
+
 test("a malformed metadata block is unreadable instead of falling back to a stray version line", () => {
   const malformed = "// ==UserScript==\n// @version 1.34.1\n// @version 9.9.9\n// ==/UserScript==\nwindow.x=1;";
   assert.equal(readRuntimeVersion(malformed), "");
