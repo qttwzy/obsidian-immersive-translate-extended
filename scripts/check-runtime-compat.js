@@ -7,12 +7,13 @@
 // script itself is never executed.
 //
 // Exit codes:
-//   0  every declared capability probed successfully
+//   0  no monitored interface risk detected (includes unchanged unknown versions)
 //   1  usage or internal error
 //   2  the official script could not be fetched or its version unreadable
-//   3  drift: the version is unregistered or a declared capability moved
+//   3  risk: a declared capability moved or relevant static evidence changed/failed
 
 const fs = require("node:fs");
+const { createHash } = require("node:crypto");
 
 const {
   OFFICIAL_RUNTIME_URL,
@@ -28,6 +29,8 @@ const {
   patchUserscriptHostRegionBridge,
   patchUserscriptSidePanelMinWidth,
 } = require("../plugin/userscript-compat");
+
+const { diagnoseRuntimeRisk, REFERENCE_PROFILE } = require("./runtime-risk-contract");
 
 const EXIT_CODES = { ok: 0, usage: 1, source: 2, drift: 3 };
 const FETCH_TIMEOUT_MS = 30000;
@@ -70,10 +73,33 @@ function buildRuntimeCompatReport(source, options) {
     capabilities[name] = { declared, probed, enabled: probed && (name === "hostContentBridge" || declared), reason: probe.reason };
     if (declared && !probed) failedDeclared.push(name);
   }
-  const status = !version ? "unreadable" : !compatibility.known ? "unregistered" : failedDeclared.length ? "drift" : "ok";
-  const exitCode = status === "ok" ? EXIT_CODES.ok : status === "unreadable" ? EXIT_CODES.source : EXIT_CODES.drift;
+  let diagnostic = null;
+  // Known older profiles retain their production checks. Unregistered versions
+  // and the currently verified reference additionally get static body evidence.
+  // This does not change the version or execute or patch an unknown runtime.
+  if (version && (!compatibility.known || version === REFERENCE_PROFILE || version === SUPPORTED_OFFICIAL_RUNTIME_VERSION)) {
+    const baseline = meta.riskBaseline || require("./runtime-risk-baseline.json");
+    diagnostic = diagnoseRuntimeRisk(source, baseline);
+    if (!capabilities.hostContentBridge.probed) {
+      diagnostic.failures.push("hostContentBridge:" + capabilities.hostContentBridge.reason);
+      diagnostic.status = "risk";
+    }
+  }
+  const status = !version ? "unreadable" : failedDeclared.length ? "drift" :
+    diagnostic?.status === "risk" ? "risk" : !compatibility.known ? "unchanged" : "ok";
+  const exitCode = status === "ok" || status === "unchanged" ? EXIT_CODES.ok : status === "unreadable" ? EXIT_CODES.source : EXIT_CODES.drift;
+  // Do not send a fresh issue comment just because an already-open relevant
+  // risk survived a new unrelated version. Hash relevant evidence, not the
+  // official version, timestamp or full source.
+  const riskSignature = exitCode === EXIT_CODES.drift ? createHash("sha256").update(JSON.stringify({
+    status,
+    reference: diagnostic?.referenceVersion || compatibility.profile,
+    changed: diagnostic?.changedFingerprints || {},
+    failures: diagnostic?.failures || [],
+    failedDeclared: failedDeclared.map(name => [name, capabilities[name].reason]),
+  }), "utf8").digest("hex") : "";
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     source: meta.source || "official-cdn",
     url: meta.url || OFFICIAL_RUNTIME_URL,
     checkedAt: new Date().toISOString(),
@@ -86,6 +112,8 @@ function buildRuntimeCompatReport(source, options) {
     exitCode,
     capabilities,
     failedDeclared,
+    diagnostic,
+    riskSignature,
   };
 }
 
@@ -98,13 +126,15 @@ function formatRuntimeCompatReport(report) {
     "- 矩阵状态：" + (report.known ? "已登记（" + report.profile + "，证据 " + report.evidence + "）" : "未登记"),
     "- 结果：" + report.status + "（退出码 " + report.exitCode + "）",
     "",
-    report.status === "unregistered"
-      ? "**需要适配：** 上游发布了尚未登记的运行时版本，不能假设新版本的接口仍然兼容。"
+    report.status === "risk"
+      ? "**需要核查：** 与已验证参考版本相比，相关接口证据发生变化、缺失、歧义或无法解析。并非仅因上游版本号更新而告警。"
       : report.status === "drift"
         ? "**需要修复：** 已登记版本的部分能力未通过接口锚点探测。"
-        : report.status === "ok"
-          ? "已登记能力均通过本次静态接口探测。"
-          : "无法读取运行时版本，不能判断兼容性。",
+        : report.status === "unchanged"
+          ? "未发现当前监测范围内的静态接口变化；本次版本更新不告警。"
+          : report.status === "ok"
+            ? "已登记能力均通过本次静态接口探测。"
+            : "无法读取运行时版本，不能判断兼容性。",
     "",
     "| 能力 | 矩阵声明 | 锚点探测 | 结论 | 探测结果 |",
     "| --- | --- | --- | --- | --- |",
@@ -115,16 +145,27 @@ function formatRuntimeCompatReport(report) {
       (capability.declared ? "允许" : "未声明") + " | " +
       (capability.probed ? "通过" : "未通过") + " | " +
       (capability.enabled ? "启用" : "未启用") + " | " +
-      (capability.reason || "未探测") + " |");
+      (!report.known && capability.reason === "unsupported-version" ? "未登记策略禁用（未作生产接口判断）" : capability.reason || "未探测") + " |");
   }
   if (report.failedDeclared.length > 0) {
     lines.push("", "已登记但探测失败：" + report.failedDeclared.map((name) => CAPABILITY_LABELS[name] || name).join("、"));
   }
   lines.push("", "宿主内容桥属连接层，按锚点探测保留；其余能力要求版本已登记且探测通过。");
+  if (report.diagnostic) {
+    const diagnostic = report.diagnostic;
+    lines.push("", "### 相关接口静态诊断（监控用途）",
+      "- 参考版本：v" + diagnostic.referenceVersion + "；指纹证据：" + diagnostic.checkedFingerprints + "/" + diagnostic.expectedFingerprints,
+      "- 诊断结果：" + (diagnostic.status === "unchanged" ? "监测范围内指纹一致" : "存在接口变化或证据不足"));
+    if (diagnostic.changed.length) lines.push("- 变化指纹：" + diagnostic.changed.join("、"));
+    if (diagnostic.failures.length) lines.push("- 未取得可靠证据：" + diagnostic.failures.join("、"));
+    lines.push("- 此诊断只覆盖与现有兼容桥直接相关的消息、函数、区域扫描及绑定，不证明任意翻译引擎、Dashboard 完整登录流程或 PDF 功能均未变化。");
+  }
+  if (!report.known && report.version) lines.push("", "**生产兼容策略未改变：** 本版本仍未登记，静态一致并不等于已适配或已实机验证；相关自动能力仍按既有策略禁用。");
   lines.push("", "已验证回退版本：v" + report.expectedVersion + "；若新运行时影响使用，可在插件设置中安装已验证版本并重启 Obsidian。");
-  if (report.status === "unregistered" || report.status === "drift") {
+  if (report.status === "risk" || report.status === "drift") {
     lines.push("", "维护者处理：核查官方脚本、修复兼容层并进行回归和实机验证，再更新兼容矩阵及发布插件。");
   }
+  if (report.riskSignature) lines.push("", "<!-- imt-runtime-risk: " + report.riskSignature + " -->");
   return lines.join("\n");
 }
 
@@ -194,7 +235,7 @@ async function runRuntimeCompatCheck(argv, io) {
 if (require.main === module) {
   runRuntimeCompatCheck(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
-    if (code === EXIT_CODES.drift) process.stderr.write("check-runtime-compat: official runtime drifted from the compatibility matrix\n");
+    if (code === EXIT_CODES.drift) process.stderr.write("check-runtime-compat: runtime interface risk or declared capability drift detected\n");
   }).catch((error) => {
     process.stderr.write("check-runtime-compat: " + (error && error.stack ? error.stack : String(error)) + "\n");
     process.exitCode = EXIT_CODES.usage;
@@ -203,6 +244,7 @@ if (require.main === module) {
 
 module.exports = {
   EXIT_CODES,
+  probeSource,
   buildRuntimeCompatReport,
   formatRuntimeCompatReport,
   parseArgs,

@@ -27,7 +27,10 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check the official runtime against the compatibility matrix
+      - name: Install locked static-parser dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Check the official runtime against the compatibility matrix and relevant interface fingerprints
         id: compat
         run: |
           set +e
@@ -41,13 +44,14 @@ jobs:
           if [ -s runtime-compat.md ]; then
             echo "version=$(node -p 'require("./runtime-compat.json").version || "unknown"')" >> "$GITHUB_OUTPUT"
             echo "status=$(node -p 'require("./runtime-compat.json").status')" >> "$GITHUB_OUTPUT"
+            echo "risk_signature=$(node -p 'require("./runtime-compat.json").riskSignature || ""')" >> "$GITHUB_OUTPUT"
             cat runtime-compat.md >> "$GITHUB_STEP_SUMMARY"
           else
             echo "version=unknown" >> "$GITHUB_OUTPUT"
             {
               echo "## 官方运行时兼容冒烟"
               echo ""
-              echo "- 结果：来源不可读（退出码 2），未产生报告；详见上方步骤日志。"
+              echo "- 结果：来源不可读或监控器未完成（退出码 $code），未产生报告；详见上方步骤日志。"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
@@ -58,14 +62,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUNTIME_VERSION: ${{ steps.compat.outputs.version }}
           RUNTIME_STATUS: ${{ steps.compat.outputs.status }}
+          RUNTIME_RISK_SIGNATURE: ${{ steps.compat.outputs.risk_signature }}
         run: |
-          if [ "$RUNTIME_STATUS" = "unregistered" ]; then
-            title="[IMT 兼容性预警] 官方运行时 v${RUNTIME_VERSION} 待适配"
+          if [ "$RUNTIME_STATUS" = "risk" ]; then
+            title="[IMT 兼容性预警] 官方运行时 v${RUNTIME_VERSION} 相关接口风险"
           else
             title="[IMT 兼容性预警] 官方运行时 v${RUNTIME_VERSION} 能力探测失败"
           fi
           echo "::warning title=IMT runtime compatibility::$title"
-          gh label create runtime-drift --color FBCA04 --description "Official runtime moved past the verified compatibility matrix" --force
+          if ! [[ "$RUNTIME_RISK_SIGNATURE" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "Missing or invalid risk signature." >&2
+            exit 1
+          fi
+          gh label create runtime-drift --color FBCA04 --description "Relevant official runtime interface risk or declared capability drift" --force
           existing=$(gh issue list --label runtime-drift --state open --limit 1 --json number --jq '.[0].number // ""')
           if [ -n "$existing" ]; then
             previous_title=$(gh issue view "$existing" --json title --jq .title)
@@ -73,14 +82,16 @@ jobs:
             if [ "$previous_title" != "$title" ]; then
               gh issue edit "$existing" --title "$title"
             fi
-            if [ "$previous_report" != "$(cat runtime-compat.md)" ]; then
-              # A comment delivers an issue notification; editing the body
-              # alone does not. Keep the current report in the body so an
-              # identical daily result produces no repeat email.
+            previous_signature=$(printf '%s\n' "$previous_report" | sed -nE 's/^<!-- imt-runtime-risk: ([a-f0-9]{64}) -->$/\1/p')
+            if [ "$previous_signature" != "$RUNTIME_RISK_SIGNATURE" ]; then
               gh issue comment "$existing" --body-file runtime-compat.md
-              gh issue edit "$existing" --body-file runtime-compat.md
             else
-              echo "Unchanged compatibility report; no new issue comment."
+              echo "Unchanged relevant interface risk; no new issue comment."
+            fi
+            if [ "$previous_report" != "$(cat runtime-compat.md)" ]; then
+              # Keep the latest version visible without sending a fresh issue
+              # comment if only version metadata changed.
+              gh issue edit "$existing" --body-file runtime-compat.md
             fi
           else
             gh issue create \

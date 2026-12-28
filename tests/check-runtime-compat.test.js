@@ -50,13 +50,14 @@ test("a registered runtime with every declared capability probes clean", () => {
   }
 });
 
-test("an unregistered official version reports drift and keeps only the probed connection layer", () => {
+test("an unregistered official version with missing reference evidence reports risk and keeps only the probed connection layer", () => {
   const source = actual1328HostBridgeFixture().replace("1.32.8", "1.35.0");
   const report = buildRuntimeCompatReport(source, { source: "fixture" });
 
   assert.equal(report.version, "1.35.0");
   assert.equal(report.known, false);
-  assert.equal(report.status, "unregistered");
+  assert.equal(report.status, "risk");
+  assert.equal(report.diagnostic.status, "risk");
   assert.equal(report.exitCode, EXIT_CODES.drift);
   assert.equal(report.capabilities.hostContentBridge.probed, true);
   // The connection layer stays available on its probe result even for an
@@ -112,12 +113,13 @@ test("the markdown report names every capability and the verified fallback", () 
   assert.match(markdown, new RegExp("已验证回退版本：v" + report.expectedVersion.replace(/\./g, "\\.")));
 });
 
-test("drift notifications distinguish an unregistered version from a failed registered capability", () => {
+test("risk notifications distinguish unresolved unknown-version evidence from a failed registered capability", () => {
   const unknown = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.35.0"));
   const known = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.33.3"));
   const unknownMarkdown = formatRuntimeCompatReport(unknown);
   const knownMarkdown = formatRuntimeCompatReport(known);
-  assert.match(unknownMarkdown, /需要适配/);
+  assert.match(unknownMarkdown, /需要核查/);
+  assert.match(unknownMarkdown, /未登记策略禁用/);
   assert.match(knownMarkdown, /需要修复/);
   assert.match(unknownMarkdown, /安装已验证版本并重启 Obsidian/);
   assert.match(knownMarkdown, /维护者处理/);
