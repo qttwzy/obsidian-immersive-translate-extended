@@ -98,6 +98,14 @@ function formatRuntimeCompatReport(report) {
     "- 矩阵状态：" + (report.known ? "已登记（" + report.profile + "，证据 " + report.evidence + "）" : "未登记"),
     "- 结果：" + report.status + "（退出码 " + report.exitCode + "）",
     "",
+    report.status === "unregistered"
+      ? "**需要适配：** 上游发布了尚未登记的运行时版本，不能假设新版本的接口仍然兼容。"
+      : report.status === "drift"
+        ? "**需要修复：** 已登记版本的部分能力未通过接口锚点探测。"
+        : report.status === "ok"
+          ? "已登记能力均通过本次静态接口探测。"
+          : "无法读取运行时版本，不能判断兼容性。",
+    "",
     "| 能力 | 矩阵声明 | 锚点探测 | 结论 | 探测结果 |",
     "| --- | --- | --- | --- | --- |",
   ];
@@ -113,7 +121,10 @@ function formatRuntimeCompatReport(report) {
     lines.push("", "已登记但探测失败：" + report.failedDeclared.map((name) => CAPABILITY_LABELS[name] || name).join("、"));
   }
   lines.push("", "宿主内容桥属连接层，按锚点探测保留；其余能力要求版本已登记且探测通过。");
-  lines.push("", "已验证回退版本：v" + report.expectedVersion + "；核对与处理步骤见 `docs/RELEASE_READINESS.md`。");
+  lines.push("", "已验证回退版本：v" + report.expectedVersion + "；若新运行时影响使用，可在插件设置中安装已验证版本并重启 Obsidian。");
+  if (report.status === "unregistered" || report.status === "drift") {
+    lines.push("", "维护者处理：核查官方脚本、修复兼容层并进行回归和实机验证，再更新兼容矩阵及发布插件。");
+  }
   return lines.join("\n");
 }
 

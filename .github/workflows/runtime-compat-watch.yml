@@ -2,8 +2,8 @@ name: Runtime compatibility watch
 
 on:
   schedule:
-    # Weekly, before the working week starts in Asia/Shanghai.
-    - cron: "17 2 * * 1"
+    # Daily at 10:17 Asia/Shanghai (GitHub may queue the run).
+    - cron: "17 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,7 @@ jobs:
           # failing on the missing files here; the final step fails the job.
           if [ -s runtime-compat.md ]; then
             echo "version=$(node -p 'require("./runtime-compat.json").version || "unknown"')" >> "$GITHUB_OUTPUT"
+            echo "status=$(node -p 'require("./runtime-compat.json").status')" >> "$GITHUB_OUTPUT"
             cat runtime-compat.md >> "$GITHUB_STEP_SUMMARY"
           else
             echo "version=unknown" >> "$GITHUB_OUTPUT"
@@ -55,20 +56,46 @@ jobs:
         if: steps.compat.outputs.code == '3'
         env:
           GH_TOKEN: ${{ github.token }}
+          RUNTIME_VERSION: ${{ steps.compat.outputs.version }}
+          RUNTIME_STATUS: ${{ steps.compat.outputs.status }}
         run: |
+          if [ "$RUNTIME_STATUS" = "unregistered" ]; then
+            title="[IMT 兼容性预警] 官方运行时 v${RUNTIME_VERSION} 待适配"
+          else
+            title="[IMT 兼容性预警] 官方运行时 v${RUNTIME_VERSION} 能力探测失败"
+          fi
+          echo "::warning title=IMT runtime compatibility::$title"
           gh label create runtime-drift --color FBCA04 --description "Official runtime moved past the verified compatibility matrix" --force
           existing=$(gh issue list --label runtime-drift --state open --limit 1 --json number --jq '.[0].number // ""')
           if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body-file runtime-compat.md
+            previous_title=$(gh issue view "$existing" --json title --jq .title)
+            previous_report=$(gh issue view "$existing" --json body --jq .body)
+            if [ "$previous_title" != "$title" ]; then
+              gh issue edit "$existing" --title "$title"
+            fi
+            if [ "$previous_report" != "$(cat runtime-compat.md)" ]; then
+              # A comment delivers an issue notification; editing the body
+              # alone does not. Keep the current report in the body so an
+              # identical daily result produces no repeat email.
+              gh issue comment "$existing" --body-file runtime-compat.md
+              gh issue edit "$existing" --body-file runtime-compat.md
+            else
+              echo "Unchanged compatibility report; no new issue comment."
+            fi
           else
             gh issue create \
-              --title "官方运行时漂移：v${{ steps.compat.outputs.version }}" \
+              --title "$title" \
               --label runtime-drift \
               --body-file runtime-compat.md
           fi
 
-      - name: Fail when the runtime drifted or could not be read
-        if: steps.compat.outputs.code != '0'
+      # Drift is a successfully detected and reported compatibility finding,
+      # not a broken monitoring job. Reserve failure mail for checker or
+      # notification delivery errors; the issue is the compatibility alert.
+      - name: Fail when the checker could not complete
+        if: steps.compat.outputs.code != '0' && steps.compat.outputs.code != '3'
+        env:
+          CHECK_EXIT_CODE: ${{ steps.compat.outputs.code }}
         run: |
-          echo "check-runtime-compat exited with ${{ steps.compat.outputs.code }}" >&2
+          echo "check-runtime-compat exited with $CHECK_EXIT_CODE" >&2
           exit 1

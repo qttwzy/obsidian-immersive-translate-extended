@@ -3253,6 +3253,17 @@ const REGION_BRIDGE_DEFERRED_TRAVERSAL = {
   wrapperSpan: 1700,
   scanOptions: "waitForParagraphs:true,",
 };
+// 1.36.6 separates editable reading-surface engines from the main page engine.
+// Use the official main-engine getter; the traversal checks the chosen engine
+// and its optional reading root.
+const REGION_BRIDGE_READING_SURFACE = {
+  wrapperPrefix: "let i=e.readingRoot,o=i?()=>!ai(e)&&i.contains(t)&&n?.shouldContinue?.()!==!1:n?.shouldContinue;if(ai(e)||o?.()===!1)return;let a=",
+  contextSuffix: ",s=n\\?\\.waitForParagraphs\\?\\[\\]:void 0,l=[^;]{1,240}",
+  wrapperSpan: 2100,
+  scanOptions: "waitForParagraphs:true,",
+  traverseOwner: "r",
+  stoppedArgument: "engine",
+};
 const REGION_BRIDGE_SHAPES = {
   "1.33.2": { engine: "Ve", marks: "ur", stopped: "Yr", wrapper: "w9", traverse: "Ap", timing: "(?:bp|Tp)", context: "Ci", entryCondition: "Yr()" },
   "1.33.3": { engine: "Ve", marks: "ur", stopped: "Yr", wrapper: "A9", traverse: "Mp", timing: "(?:bp|Tp)", context: "Ci", entryCondition: "Yr()" },
@@ -3268,6 +3279,9 @@ const REGION_BRIDGE_SHAPES = {
   "1.36.2": { engine: "Ye", marks: "jr", stopped: "Pr", wrapper: "UM", traverse: "Fy", timing: "iy", context: "Si", entryCondition: "Pr()||n?.shouldContinue?.()===!1", ...REGION_BRIDGE_DEFERRED_TRAVERSAL },
   "1.36.3": { engine: "Ye", marks: "_r", stopped: "Nr", wrapper: "zM", traverse: "zy", timing: "sy", context: "Si", entryCondition: "Nr()||n?.shouldContinue?.()===!1", ...REGION_BRIDGE_DEFERRED_TRAVERSAL },
   "1.36.4": { engine: "Ye", marks: "_r", stopped: "Nr", wrapper: "YM", traverse: "Gy", timing: "cy", context: "Si", entryCondition: "Nr()||n?.shouldContinue?.()===!1", ...REGION_BRIDGE_DEFERRED_TRAVERSAL },
+  "1.36.5": { engine: "Ye", marks: "_r", stopped: "Nr", wrapper: "iE", traverse: "Qy", timing: "gy", context: "Si", entryCondition: "Nr()||n?.shouldContinue?.()===!1", ...REGION_BRIDGE_DEFERRED_TRAVERSAL },
+  "1.36.6": { engine: "Wl()", engineGetter: "function Wl(){return kn||null}", engineInit: "let n=t?.readingRoot,r=n?{}:kn??{};n?zh=r:kn=r;", marks: "Dr", stopped: "ai", wrapper: "i2", traverse: "Hy", timing: "vy", context: "oi", ...REGION_BRIDGE_READING_SURFACE },
+  "1.36.7": { engine: "Wl()", engineGetter: "function Wl(){return Dn||null}", engineInit: "let n=t?.readingRoot,r=n?{}:Dn??{};n?Eh=r:Dn=r;", marks: "Ir", stopped: "ai", wrapper: "qS", traverse: "ky", timing: "ly", context: "oi", ...REGION_BRIDGE_READING_SURFACE },
 };
 
 function patchUserscriptHostRegionBridge(source) {
@@ -3291,11 +3305,14 @@ function patchUserscriptHostRegionBridge(source) {
   const branchPattern = new RegExp('else if\\((' + identifier + ')\\.type==="' + OBSIDIAN_HOST_TRANSLATE_PAGE_MESSAGE + '"\\)await ' + identifier + '\\(' + identifier + ',\\1\\.data\\),(' + identifier + ')=\\{success:!0\\};');
   const branches = findPatternMatches(source, branchPattern);
   const responses = findPatternMatches(source, HOST_CONTENT_BRIDGE_RESPONSE_ANCHOR_PATTERN);
-  const traverseAssignment = shape.engine + ".traverseContent=" + shape.traverse + "," + shape.engine + ".walkContainer=" + shape.traverse;
-  const wrapperPattern = new RegExp("async function (" + JS_IDENTIFIER + ")\\(e,t,n,r\\)\\{if\\(" + escapeRegExp(shape.entryCondition) +
-    "\\)return;let i=" + escapeRegExp(shape.context) + "\\(e\\.ctx\\)" + (shape.contextSuffix || "") + ";await " + shape.timing + "\\(\"initial_traverse_ms\",\\(\\)=>e\\.traverseContent\\(");
+  const traverseOwner = shape.traverseOwner || shape.engine;
+  const traverseAssignment = traverseOwner + ".traverseContent=" + shape.traverse + "," + traverseOwner + ".walkContainer=" + shape.traverse;
+  const wrapperPrefix = shape.wrapperPrefix || "if(" + shape.entryCondition + ")return;let i=";
+  const wrapperPattern = new RegExp("async function (" + JS_IDENTIFIER + ")\\(e,t,n,r\\)\\{" + escapeRegExp(wrapperPrefix + shape.context) +
+    "\\(e\\.ctx\\)" + (shape.contextSuffix || "") + ";await " + shape.timing + "\\(\"initial_traverse_ms\",\\(\\)=>e\\.traverseContent\\(");
   const wrappers = findPatternMatches(source, wrapperPattern);
   const counts = [branches.length, responses.length, wrappers.length, countOccurrences(source, traverseAssignment)];
+  if (shape.engineGetter) counts.push(countOccurrences(source, shape.engineGetter), countOccurrences(source, shape.engineInit), countOccurrences(source, "function Wl("));
   if (counts.some(count => count === 0)) return unchanged(source, "anchor-not-found");
   if (counts.some(count => count !== 1)) return unchanged(source, "ambiguous-anchor");
 
@@ -3309,6 +3326,14 @@ function patchUserscriptHostRegionBridge(source) {
       !anchorsShareDispatcherScope(source, branch.index, response.index)) {
     return unchanged(source, "ambiguous-anchor");
   }
+  if (shape.engineInit) {
+    const initIndex = source.indexOf(shape.engineInit);
+    const assignmentIndex = source.indexOf(traverseAssignment);
+    const initPrefix = /function [A-Za-z_$][A-Za-z0-9_$]*\(e,t\)\{$/.test(source.slice(Math.max(0, initIndex - 100), initIndex));
+    const between = source.slice(initIndex, assignmentIndex);
+    if (!initPrefix || assignmentIndex <= initIndex || between.length > 12000 ||
+        containsCodeFunctionKeyword(source, initIndex, assignmentIndex)) return unchanged(source, "ambiguous-anchor");
+  }
   const wrapperBody = source.slice(wrapper.index, wrapper.index + (shape.wrapperSpan || 1300));
   if (!wrapperBody.includes("onParagraph:async") || !wrapperBody.includes("engineCtx:e")) return unchanged(source, "ambiguous-anchor");
 
@@ -3317,8 +3342,8 @@ function patchUserscriptHostRegionBridge(source) {
     const names=data?.regions;
     if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).some(key=>key!=="regions"&&key!=="__imtHostGeneration")||!Array.isArray(names)||names.length===0||names.length>16||names.some(name=>typeof name!=="string"||!Object.prototype.hasOwnProperty.call(selectors,name)))return{success:false,error:"invalid-region"};
     const policy=globalThis.__imtHostTranslationPolicy,engine=${shape.engine},engineId=engine?.id,generation=data.__imtHostGeneration;
-    if(!engine||!engineId||!engine.ctx||typeof engine.traverseContent!=="function"||typeof engine.walkContainer!=="function"||${shape.stopped}())return{success:false,error:"engine-not-ready"};
-    const current=()=>Number.isSafeInteger(generation)&&generation>=0&&globalThis.__imtHostTranslationPolicy===policy&&policy?.active===true&&policy.generation===generation&&(policy.mode==="dual"||policy.mode==="translation")&&${shape.engine}===engine&&engine.id===engineId&&!${shape.stopped}()&&(engine.translateState==="dual"||engine.translateState==="translation");
+    if(!engine||!engineId||!engine.ctx||typeof engine.traverseContent!=="function"||typeof engine.walkContainer!=="function"||${shape.stopped}(${shape.stoppedArgument || ""}))return{success:false,error:"engine-not-ready"};
+    const current=()=>Number.isSafeInteger(generation)&&generation>=0&&globalThis.__imtHostTranslationPolicy===policy&&policy?.active===true&&policy.generation===generation&&(policy.mode==="dual"||policy.mode==="translation")&&${shape.engine}===engine&&engine.id===engineId&&!${shape.stopped}(${shape.stoppedArgument || ""})&&(engine.translateState==="dual"||engine.translateState==="translation");
     if(!current())return{success:false,error:"stale-host-policy"};
     let visited=0,scanned=0;
     const owned=node=>node.immersive||node.formatHtml||node.id==="immersive-translate-popup"||typeof node.className==="string"&&/(?:^|\\s)(?:immersive-translate-|notranslate(?:\\s|$))/.test(node.className);
@@ -3487,6 +3512,33 @@ function lifecycleGuardShape136(observer, dispatcher, trigger, cancelled) {
     restoreContext: /let n=\([A-Za-z_$][A-Za-z0-9_$]*\(\)!=="Original"\?[A-Za-z_$][A-Za-z0-9_$]*\(\)\?\.ctx:void 0\)\?\?await [A-Za-z_$][A-Za-z0-9_$]*\([A-Za-z_$][A-Za-z0-9_$]*\(\),\{\}\);/,
   };
 }
+// 1.36.6 added a separate reading-surface path and URL-bound cancellation.
+// Compose the host generation with the official predicate at its definition
+// so the native gate, service switch, retry, and reading handoff keep their
+// own cancellation semantics, including recursive calls carrying n/r.
+function lifecycleGuardShape136Reading(observer, dispatcher, trigger, cancelled, readingCancelled, readingActive, location, leaveReading) {
+  const base = lifecycleGuardShape136(observer, dispatcher, trigger, cancelled);
+  const cancellation = "h=g===void 0&&!n&&!r?void 0:()=>!!n&&" + readingCancelled + "(n)||!!r&&(" + readingActive + "()||" + location + "()!==r)||" + cancelled + "(g);";
+  return {
+    ...base,
+    page: new RegExp("async function (" + JS_IDENTIFIER + ")\\(e,t,n,\\{readingHandoffUrl:r\\}=\\{\\}\\)\\{" +
+      escapeRegExp("if(!n&&" + readingActive + "()){!r&&t?.trigger!==\"auto\"&&await " + leaveReading + "();return}let i=!n&&t?.enableObserver===!1?" + observer + "():void 0;try{let o=globalThis.performance?.now?.()??Date.now()")),
+    pagePreamble: function(parser) { return "let l=e,{state:u,trigger:c,startedAt:d,floatBallStartId:g,documentTerminologyInput:p,enableObserver:f}=" + parser + "(t)," + cancellation; },
+    pageGuardEarly: true,
+    gateInvocation: function(gate) { return ",I,D=await " + gate + "({isCancelled:h,passGate:C,"; },
+    pageGuardSuffix: "if(__imtHostPolicy){let __imtUpstreamCancelled=h;h=()=>!__imtHostCurrent()||__imtUpstreamCancelled?.()}",
+    initialCheck: /finally\{S=\(globalThis\.performance\?\.now\?\.\(\)\?\?Date\.now\(\)\)-P\}\}if\(h\?\.\(\)\|\|!([A-Za-z_$][A-Za-z0-9_$]*)/,
+    initialCheckInsert: ["}}if(h?.()||!", "}}if(!__imtHostCurrent())return;if(h?.()||!"],
+    beforeGate: function(gate) { return new RegExp("if\\(h\\?\\.\\(\\)\\|\\|\\(A&&!x&&\\(" + JS_IDENTIFIER + "=n\\|\\|r\\?P=>w\\(\\{\\},P\\):void 0\\),A\\)\\|\\|!n&&await " + JS_IDENTIFIER + "\\(l,w\\)\\)return;let C=async\\(\\)=>\\{"); },
+    beforeGatePatch: function(text) { return text.replace("return;let C", "return;if(!__imtHostCurrent())return;let C"); },
+    gateResult: ["});if(!D)return;let R=D.session_id;", "});if(!__imtHostCurrent()||!D)return;let R=D.session_id;"],
+    recursionTail: "...f===!1?{enableObserver:!1}:{}},n,{readingHandoffUrl:r}))};",
+    recursionTailPatched: "...f===!1?{enableObserver:!1}:{},...__imtHostPolicy?{__imtHostGeneration:__imtHostExpectedGeneration}:{}},n,{readingHandoffUrl:r}))};",
+    retry: function(page) { return ["onRetry:()=>h?.()?!1:(" + page + "(e,t,n,{readingHandoffUrl:r}),!0)",
+      "onRetry:()=>h?.()?!1:(" + page + "(e,{...t,...__imtHostPolicy?{__imtHostGeneration:__imtHostExpectedGeneration}:{}},n,{readingHandoffUrl:r}),!0)"]; },
+    restoreArgs: "e",
+  };
+}
 const LIFECYCLE_GUARD_SHAPES = {
   "1.33.2": LIFECYCLE_GUARD_SHAPE_133,
   "1.33.3": LIFECYCLE_GUARD_SHAPE_133,
@@ -3499,6 +3551,9 @@ const LIFECYCLE_GUARD_SHAPES = {
   "1.36.2": lifecycleGuardShape136("kR", "xl", "Vse", "$T"),
   "1.36.3": lifecycleGuardShape136("PR", "Cl", "Qse", "n4"),
   "1.36.4": lifecycleGuardShape136("BR", "Al", "ele", "s4"),
+  "1.36.5": lifecycleGuardShape136("t_", "Ml", "Lle", "p4"),
+  "1.36.6": lifecycleGuardShape136Reading("p_", "yl", "sle", "Ab", "T_", "jc", "Ar", "Ds"),
+  "1.36.7": lifecycleGuardShape136Reading("XR", "fl", "Gse", "mb", "i_", "Bc", "Cr", "Es"),
 };
 function patchUserscriptHostLifecycleGuard(source) {
   if (typeof source !== "string") return unchanged(source, "invalid-source");
@@ -3516,6 +3571,7 @@ function patchUserscriptHostLifecycleGuard(source) {
     // removal is shape-independent: every fragment below is our own text.
     let original = source
       .replace(guardPrologue, "")
+      .replace(shape.pageGuardSuffix || "", "")
       .replace("/* __imtHostLifecycleGuardV1 */", "")
       .replace("let __imtHostPolicy=globalThis.__imtHostTranslationPolicy,__imtHostExpectedGeneration=t?.__imtHostGeneration??__imtHostPolicy?.generation;", "")
       .replace("if(!__imtHostPolicy&&t?.__imtHostGeneration!==undefined||__imtHostPolicy&&(globalThis.__imtHostTranslationPolicy!==__imtHostPolicy||!__imtHostPolicy.active||__imtHostPolicy.generation!==__imtHostExpectedGeneration))return;", "")
@@ -3527,6 +3583,7 @@ function patchUserscriptHostLifecycleGuard(source) {
       .replace("isCurrent:__imtHostCurrent,", "")
       .replace("isCancelled:()=>!__imtHostCurrent()||p?.(),", "isCancelled:p,")
       .replace("if(!__imtHostCurrent()||", "if(")
+      .replace(/onRetry:\(\)=>h\?\.\(\)\?!1:\(([A-Za-z_$][A-Za-z0-9_$]*)\(e,\{\.\.\.t\},n,\{readingHandoffUrl:r\}\),!0\)/, "onRetry:()=>h?.()?!1:($1(e,t,n,{readingHandoffUrl:r}),!0)")
       .replace(/onRetry:\(\)=>\(([A-Za-z_$][A-Za-z0-9_$]*)\(e,\{\.\.\.t\}\),!0\)/, "onRetry:()=>($1(e,t),!0)")
       .replace("({passGate:e,preparePreviousPage:t,prepareCurrentPage:n,startSession:r,isCurrent:i}){if(await e()){if(i&&!i())return;await t();if(i&&!i())return;n();if(i&&!i())return;return r()}}", "({passGate:e,preparePreviousPage:t,prepareCurrentPage:n,startSession:r}){if(await e())return await t(),n(),r()}");
     if (original.includes(marker)) return unchanged(source, "partial-patch");
@@ -3550,7 +3607,7 @@ function patchUserscriptHostLifecycleGuard(source) {
   const restoreCalls = findPatternMatches(source, /preparePreviousPage:async\(\)=>\{[A-Za-z_$][A-Za-z0-9_$]*\(\)!=="Original"&&await ([A-Za-z_$][A-Za-z0-9_$]*)\((?:!0)?\)\}/);
   if (restoreCalls.length !== 1) return unchanged(source, "ambiguous-anchor");
   const restoreName = restoreCalls[0][1];
-  const restoreStarts = findPatternMatches(source, new RegExp("async function " + restoreName.replace(/\$/g, "\\$") + "\\((?:e=!1)?\\)\\{"));
+  const restoreStarts = findPatternMatches(source, new RegExp("async function " + escapeRegExp(restoreName) + "\\(" + (shape.restoreArgs || "(?:e=!1)?") + "\\)\\{"));
   if (restoreStarts.length !== 1) return unchanged(source, "ambiguous-anchor");
   starts.push(restoreStarts[0]);
   const limits = [1024, 4096, 2048, 12000, 4096];
@@ -3573,6 +3630,7 @@ function patchUserscriptHostLifecycleGuard(source) {
   const parser = parserMatches[0][1];
   const page = pageMatches[0][1];
   if (!edits[1].text.includes(contextMatches[0][0]) || !edits[3].text.includes("=" + parser + "(t)") || !edits[3].text.includes("await " + gate + "({")) return unchanged(source, "ambiguous-anchor");
+  if (shape.gateInvocation && countOccurrences(edits[3].text, shape.gateInvocation(gate)) !== 1) return unchanged(source, "ambiguous-anchor");
   const contextCall = contextMatches[0][0];
   const invocation = findPatternMatches(edits[1].text, shape.invocation);
   const initialCheck = findPatternMatches(edits[3].text, shape.initialCheck);
@@ -3595,6 +3653,7 @@ function patchUserscriptHostLifecycleGuard(source) {
   const initialCheckInsert = shape.initialCheckInsert || ["}}if(!", "}}if(!__imtHostCurrent())return;if(!"];
   const beforeGatePatch = shape.beforeGatePatch || function (text) { return text.replace(shape.beforeGateInsert[0], shape.beforeGateInsert[1]).replace("({", "({isCurrent:__imtHostCurrent,"); };
   const invocationPatched = invocation[0][0].replace(/\}\)$/, ",...__imtHostPolicy?{__imtHostGeneration:__imtHostExpectedGeneration}:{}})");
+  const retry = shape.retry ? shape.retry(page) : ['onRetry:()=>(' + page + '(e,t),!0)', 'onRetry:()=>(' + page + '(e,{...t,...__imtHostPolicy?{__imtHostGeneration:__imtHostExpectedGeneration}:{}}),!0)'];
   const replacements = [
     [0, gateOriginal, gatePatched],
     [1, "async function " + handler + "(e,t){",
@@ -3603,18 +3662,20 @@ function patchUserscriptHostLifecycleGuard(source) {
       contextCall + "if(!__imtHostPolicy&&t?.__imtHostGeneration!==undefined||__imtHostPolicy&&(globalThis.__imtHostTranslationPolicy!==__imtHostPolicy||!__imtHostPolicy.active||__imtHostPolicy.generation!==__imtHostExpectedGeneration))return;"],
     [1, invocation[0][0], invocationPatched],
     [2, shape.parserFields, shape.parserFieldsPatched],
-    [3, shape.pagePreamble(parser), shape.pagePreamble(parser) + guardPrologue],
+    [3, shape.pagePreamble(parser), shape.pagePreamble(parser) + (shape.pageGuardEarly ? "" : guardPrologue) + (shape.pageGuardSuffix || "")],
     [3, initialCheck[0][0], initialCheck[0][0].replace(initialCheckInsert[0], initialCheckInsert[1])],
     [3, shape.recursionTail,
-      shape.recursionTail.replace("})};", ",...__imtHostPolicy?{__imtHostGeneration:__imtHostExpectedGeneration}:{}})};")],
-    [3, 'onRetry:()=>(fo(e,t),!0)',
-      'onRetry:()=>(' + page + '(e,{...t,...__imtHostPolicy?{__imtHostGeneration:__imtHostExpectedGeneration}:{}}),!0)'],
+      shape.recursionTailPatched || shape.recursionTail.replace("})};", ",...__imtHostPolicy?{__imtHostGeneration:__imtHostExpectedGeneration}:{}})};")],
+    [3, retry[0], retry[1]],
     [3, beforeGate[0][0], beforeGatePatch(beforeGate[0][0])],
     [3, shape.gateResult[0], shape.gateResult[1]],
     [4, restoreStarts[0][0], restoreStarts[0][0] + "let __imtHostRestorePolicy=globalThis.__imtHostTranslationPolicy,__imtHostRestoreGeneration=__imtHostRestorePolicy?.generation;"],
     [4, restoreContext[0][0], restoreContext[0][0] + "if(__imtHostRestorePolicy&&(globalThis.__imtHostTranslationPolicy!==__imtHostRestorePolicy||__imtHostRestorePolicy.generation!==__imtHostRestoreGeneration))return;"],
   ];
-  replacements[8][1] = 'onRetry:()=>(' + page + '(e,t),!0)';
+  if (shape.pageGuardEarly) {
+    const signature = "async function " + page + "(e,t,n,{readingHandoffUrl:r}={}){";
+    replacements.push([3, signature, signature + guardPrologue]);
+  }
   for (const [index, oldText, newText] of replacements) {
     const failure = replaceInSection(index, oldText, newText);
     if (failure) return unchanged(source, failure);
@@ -3678,7 +3739,7 @@ const RUNTIME_FILENAME = "userscript.runtime.js";
 // The version the plugin installs when a user returns to a verified runtime.
 // It stays an explicit value: a version that is partly compatible must not
 // change what "install the verified version" restores.
-const SUPPORTED_OFFICIAL_RUNTIME_VERSION = "1.35.1";
+const SUPPORTED_OFFICIAL_RUNTIME_VERSION = "1.36.7";
 
 // Verified official-runtime compatibility declarations; see docs/RUNTIME.md.
 // One entry per official runtime version the plugin has verified, naming the
@@ -3692,6 +3753,24 @@ const SUPPORTED_OFFICIAL_RUNTIME_VERSION = "1.35.1";
 // were confirmed to hold across the family, and each one still has to pass its
 // own anchor probe.
 const RUNTIME_COMPAT_MATRIX = [
+  {
+    version: "1.36.7",
+    profile: "1.36.7",
+    evidence: "live-obsidian",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
+  {
+    version: "1.36.6",
+    profile: "1.36.6",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
+  {
+    version: "1.36.5",
+    profile: "1.36.5",
+    evidence: "official-script",
+    capabilities: { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false },
+  },
   {
     version: "1.36.4",
     profile: "1.36.4",
@@ -4090,7 +4169,7 @@ var IMTExtendedPlugin = (function () {
   var loadInstalledRuntime = runtimeInstaller.loadInstalledRuntime;
 
   var PLUGIN_ID = "immersive-translate-extended";
-  var PLUGIN_VERSION = "4.0.8";
+  var PLUGIN_VERSION = "4.0.9";
   var RUNTIME_VERSION_CHECK_TTL_MS = 5 * 60 * 1000;
   var DOCUMENT_RUNTIME_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
   var DOCUMENT_RUNTIME_MAX_HEADER_BYTES = 64 * 1024;

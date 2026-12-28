@@ -60,23 +60,36 @@ const REGION_FIXTURE_SHAPES = {
   "1.36.2": { wrapper: "UM", traverser: "Fy", timer: "iy", marks: "jr", stopped: "Pr", engine: "Ye", context: "Si", entry: "Pr()||n?.shouldContinue?.()===!1", deferred: true },
   "1.36.3": { wrapper: "zM", traverser: "zy", timer: "sy", marks: "_r", stopped: "Nr", engine: "Ye", context: "Si", entry: "Nr()||n?.shouldContinue?.()===!1", deferred: true },
   "1.36.4": { wrapper: "YM", traverser: "Gy", timer: "cy", marks: "_r", stopped: "Nr", engine: "Ye", context: "Si", entry: "Nr()||n?.shouldContinue?.()===!1", deferred: true },
+  "1.36.5": { wrapper: "iE", traverser: "Qy", timer: "gy", marks: "_r", stopped: "Nr", engine: "Ye", context: "Si", entry: "Nr()||n?.shouldContinue?.()===!1", deferred: true },
+  "1.36.6": { wrapper: "i2", traverser: "Hy", timer: "vy", marks: "Dr", stopped: "ai", engine: "kn", reading: "zh", context: "oi", deferred: true },
+  "1.36.7": { wrapper: "qS", traverser: "ky", timer: "ly", marks: "Ir", stopped: "ai", engine: "Dn", reading: "Eh", context: "oi", deferred: true },
 };
 
 function hostRegionBridgeFixture(version = "1.33.2") {
   const shape = REGION_FIXTURE_SHAPES[version] || REGION_FIXTURE_SHAPES["1.33.2"];
-  const { wrapper, traverser, timer, marks, stopped, engine, context, entry, deferred } = shape;
+  const { wrapper, traverser, timer, marks, stopped, engine, context, entry, deferred, reading } = shape;
   // 1.36.2 collects paragraph parses only when the caller asks to wait for
   // them; the fixture echoes that option into the traversal request.
-  const wrapperBody = deferred
+  const wrapperBody = reading
+    ? `let i=e.readingRoot,o=i?()=>!ai(e)&&i.contains(t)&&n?.shouldContinue?.()!==!1:n?.shouldContinue;if(ai(e)||o?.()===!1)return;let a=${context}(e.ctx),s=n?.waitForParagraphs?[]:void 0,l=r!=="initial-viewport"&&r!=="hotkey-hover"&&e.isLargeDom&&controls.defer?.()?controls.defer():void 0;await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:a,shouldContinue:o,waitForParagraphs:n?.waitForParagraphs,shouldDeferSubtree:l,performancePhase:r,onParagraph:async u=>{if(o?.()===!1)return;let g=(async()=>{if(n?.shouldParseParagraph&&!n.shouldParseParagraph(u).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(u??null);await controls.onParagraph?.(u)})();s?.push(g),await g},engineCtx:e})),s&&await Promise.all(s)}`
+    : deferred
     ? `let i=${context}(e.ctx),o=n?.waitForParagraphs?[]:void 0,a=r!=="initial-viewport"&&r!=="hotkey-hover"&&controls.defer?.()?controls.defer():void 0;await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:i,shouldContinue:n?.shouldContinue,waitForParagraphs:n?.waitForParagraphs,shouldDeferSubtree:a,performancePhase:r,onParagraph:async s=>{if(n?.shouldContinue?.()===!1)return;let c=(async()=>{if(n?.shouldParseParagraph&&!n.shouldParseParagraph(s).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(s??null);await controls.onParagraph?.(s)})();o?.push(c),await c},engineCtx:e})),o&&await Promise.all(o)}`
     : `let i=${context}(e.ctx);await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:i,shouldContinue:n?.shouldContinue,performancePhase:r,onParagraph:async o=>{if(n?.shouldContinue?.()===!1)return;if(n?.shouldParseParagraph&&!n.shouldParseParagraph(o).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(o??null);await controls.onParagraph?.(o)},engineCtx:e}))}`;
+  const initialize = reading
+    ? `let ${engine}=controls.engine,${reading};
+function initEngine(e,t){let n=t?.readingRoot,r=n?{}:${engine}??{};n?${reading}=r:${engine}=r;r.traverseContent=${traverser},r.walkContainer=${traverser};r.ctx=e;r.readingRoot=n;return r}
+function Wl(){return ${engine}||null}
+if(${engine})initEngine(${engine}.ctx);
+function ai(e){return controls.Yr(e)}`
+    : `let ${engine}=controls.engine;const ${stopped}=controls.Yr;
+if(${engine}){${engine}.traverseContent=${traverser},${engine}.walkContainer=${traverser}}`;
   return `// @version ${version}
-const document=controls.document,globalThis=controls.globalObject,${marks}=controls.ur,${stopped}=controls.Yr;
-let ${engine}=controls.engine;
+const document=controls.document,globalThis=controls.globalObject,${marks}=controls.ur;
 const ${context}=()=>({}),${timer}=async(_name,callback)=>await callback();
 function ${traverser}(request){return controls.scan(request)}
-if(${engine}){${engine}.traverseContent=${traverser},${engine}.walkContainer=${traverser}}
-async function ${wrapper}(e,t,n,r){if(${entry})return;${wrapperBody}
+${initialize}
+function setRegionEngine(value){${engine}=value}
+async function ${wrapper}(e,t,n,r){${reading ? "" : "if(" + entry + ")return;"}${wrapperBody}
 /* __imtHostLifecycleGuardV1 */
 async function hostHandler(e,t){const calls=[],r=e,Ae=async()=>({ok:true}),E1t=async()=>{},td=()=>{};let i;try{let o=JSON.parse(typeof t==="string"?t:t.detail||"{}");if(o&&o.type){if(o.type==="noop"){}else if(o.type==="translatePage")await E1t(r,o.data);else if(o.type==="getAsyncTranslationServiceList"){}else if(o.type==="switchTranslationMode"){}else Ae("content",o.type);i!==void 0&&o.id&&td(o.type,i,o.id)}}catch(error){throw error}return i}
 `;
@@ -192,6 +205,46 @@ function nextPage(){}
 `;
 }
 
+function actual1365HostLifecycleFixture() {
+  return actual1364HostLifecycleFixture()
+    .replace("// @version 1.36.4", "// @version 1.36.5")
+    .replaceAll("BR(", "t_(").replace("BR=()=>", "t_=()=>")
+    .replaceAll("Al(", "Ml(").replace("Al=name", "Ml=name")
+    .replaceAll("ele(", "Lle(").replace("ele=t", "Lle=t")
+    .replaceAll("s4(", "p4(").replace("s4=e", "p4=e");
+}
+
+// Reduced executable fixture of v1.36.6 / v1.36.7; preserve a separate
+// reading mode and URL-bound cancellation in addition to the float-ball check.
+function actual136ReadingHostLifecycleFixture(version) {
+  const source = `// @version 1.36.7
+const events=controls.events;
+const ctx=controls.R9e,fn=controls.Yt,Cr=()=>controls.url?.()||"test:";
+const _t=()=>"Translated",Wl=()=>controls.engine?.(),XR=()=>undefined;
+const ase=()=>true,LF=()=>{},B$e=async(_l,_b,callback)=>{controls.onSwitch?.(callback);return false},U$e=async()=>false;
+const C3e=()=>{events.push("startSession");controls.onStartSession?.();return{session_id:"session"}};
+const Gse=t=>t?.trigger,fl=name=>name==="translatePage"?va:()=>{};
+const mb=e=>controls.superseded?.(e)===!0,i_=e=>controls.readingCancelled?.(e)===true,Bc=()=>controls.readingActive?.()===true;
+const Es=async()=>events.push("leave-reading");
+let ile;
+function tGt(e){if(!e)return{state:void 0,trigger:void 0,startedAt:void 0,floatBallStartId:void 0,documentTerminologyInput:void 0,enableObserver:void 0};let{trigger:t,startedAt:n,floatBallStartId:r,documentTerminologyInput:i,enableObserver:o,...a}=e;return{state:Object.keys(a).length?a:void 0,trigger:t,startedAt:n,floatBallStartId:r,documentTerminologyInput:i,enableObserver:o}}
+function nextParser(){}
+async function EHt(e,t){let r=await ctx(e,t),i;return await fl("translatePage")(r,{trigger:Gse(t),...t?.enableObserver===!1?{enableObserver:!1}:{},...i!==void 0?{documentTerminologyInput:i}:{}}),r}
+function nextHandler(){}
+async function $0e({isCancelled:e,passGate:t,preparePreviousPage:n,prepareCurrentPage:r,startSession:i}){if(!(e?.()||!await t()||e?.())&&(await n(),!e?.()))return r(),i()}
+function nextGate(){}
+async function Fet(e){events.push(["restore-request",e]);let n=(_t()!=="Original"?Wl()?.ctx:void 0)??await fn(Cr(),{});controls.onRestore?.(e)}
+function nextRestore(){}
+async function va(e,t,n,{readingHandoffUrl:r}={}){if(!n&&Bc()){!r&&t?.trigger!=="auto"&&await Es();return}let i=!n&&t?.enableObserver===!1?XR():void 0;try{let o=globalThis.performance?.now?.()??Date.now(),a=Date.now(),s=globalThis.self===globalThis.top;let l=e,{state:u,trigger:c,startedAt:d,floatBallStartId:g,documentTerminologyInput:p,enableObserver:f}=tGt(t),h=g===void 0&&!n&&!r?void 0:()=>!!n&&i_(n)||!!r&&(Bc()||Cr()!==r)||mb(g);if(h?.())return;let b=typeof c=="string"?c:"unknown";let S;if(u||n){let P=globalThis.performance?.now?.()??Date.now();try{l=await fn(Cr(),u??{})}finally{S=(globalThis.performance?.now?.()??Date.now())-P}}if(h?.()||!ase(l.translationService,l.targetLanguage,l.config)){return}let x=!1,w=(P,k=e)=>{h?.()||(x=!0,n&&P.translationService&&(n.translationService=P.translationService),va(k,{...u,...P,...c?{trigger:c}:{},...d?{startedAt:d}:{},floatBallStartId:g,...p!==void 0?{documentTerminologyInput:p}:{},...f===!1?{enableObserver:!1}:{}},n,{readingHandoffUrl:r}))};LF(l);let A=await B$e(l,b,w,n?.controller.signal);if(h?.()||(A&&!x&&(ile=n||r?P=>w({},P):void 0),A)||!n&&await U$e(l,w))return;let C=async()=>{let retry={onRetry:()=>h?.()?!1:(va(e,t,n,{readingHandoffUrl:r}),!0)};controls.onRetry?.(retry.onRetry);return(await controls.ao()).allowed},I,D=await $0e({isCancelled:h,passGate:C,preparePreviousPage:async()=>{_t()!=="Original"&&await Fet(!0)},prepareCurrentPage:()=>{events.push("prepareCurrentPage")},startSession:()=>C3e(l,{trigger:b})});if(!D)return;let R=D.session_id;events.push("session");return D}finally{i?.()}}
+function nextPage(){}
+`;
+  if (version === "1.36.7") return source;
+  return source.replace("// @version 1.36.7", "// @version 1.36.6")
+    .replace(/\bXR\b/g, "p_").replace(/\bfl\b/g, "yl").replace(/\bGse\b/g, "sle")
+    .replace(/\bmb\b/g, "Ab").replace(/\bi_\b/g, "T_").replace(/\bBc\b/g, "jc")
+    .replace(/\bCr\b/g, "Ar").replace(/\bEs\b/g, "Ds");
+}
+
 function legacyHostRegionBridgeFixture() {
   return [
     "// @version 1.32.10",
@@ -221,6 +274,8 @@ module.exports = {
   actual1353HostLifecycleFixture,
   actual1354HostLifecycleFixture,
   actual1364HostLifecycleFixture,
+  actual1365HostLifecycleFixture,
+  actual136ReadingHostLifecycleFixture,
   legacyHostRegionBridgeFixture,
   hostRegionBridgeFixture,
   renamedTransportHostBridgeFixture,

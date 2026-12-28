@@ -24,6 +24,8 @@ const {
   actual1353HostLifecycleFixture,
   actual1354HostLifecycleFixture,
   actual1364HostLifecycleFixture,
+  actual1365HostLifecycleFixture,
+  actual136ReadingHostLifecycleFixture,
   hostBridgeFixture,
   hostRegionBridgeFixture,
   legacyHostRegionBridgeFixture,
@@ -48,7 +50,8 @@ function lifecycleHarness(overrides = {}, source = actual1332HostLifecycleFixtur
   };
   const result = patchUserscriptHostLifecycleGuard(source);
   assert.equal(result.changed, true);
-  const names = /^\/\/ @version 1\.36\./.test(source) ? ["hWt", "pa"] :
+  const names = /^\/\/ @version 1\.36\.[67]\b/.test(source) ? ["EHt", "va"] :
+    /^\/\/ @version 1\.36\./.test(source) ? ["hWt", "pa"] :
     /^\/\/ @version 1\.35\.[1-4]\b/.test(source) ? ["E8t", "qo"] :
     /^\/\/ @version 1\.34\./.test(source) ? ["bSt", "vo"] : ["k1t", "fo"];
   const runtime = new Function("controls", result.source + "\nreturn {" + names.join(",") + "};")(controls);
@@ -80,7 +83,7 @@ function regionHarness(version = "1.33.2", overrides = {}) {
   const engine = overrides.engine === undefined ? { id: "engine-1", ctx: {}, translateState: "dual" } : overrides.engine;
   const scans = [];
   const controls = {
-    document, globalObject, engine, ur: { hasMark: node => node.marked }, Yr: () => false,
+    document, globalObject, engine, ur: { hasMark: node => node.marked }, Yr: overrides.stopped || (() => false),
     scan: request => { scans.push(request); request.container.marked = true; return overrides.scan?.(request); },
     onParagraph: overrides.onParagraph,
   };
@@ -89,7 +92,7 @@ function regionHarness(version = "1.33.2", overrides = {}) {
   assert.equal(withContent.reason, "patched");
   const patched = patchUserscriptHostRegionBridge(withContent.source);
   assert.equal(patched.reason, "patched");
-  const runtime = new Function("controls", patched.source + "\nreturn {hostHandler,setEngine(value){Ve=value}};")(controls);
+  const runtime = new Function("controls", patched.source + "\nreturn {hostHandler,setEngine:setRegionEngine};")(controls);
   const send = data => runtime.hostHandler({}, JSON.stringify({ id: "region-request", type: OBSIDIAN_HOST_TRANSLATE_REGIONS_MESSAGE, data }));
   return { document, element, policy, globalObject, engine, scans, patched, runtime, send };
 }
@@ -513,7 +516,7 @@ test("an old asynchronous previous-page restore cannot clear a reopened child se
   } finally { delete globalThis.__imtHostTranslationPolicy; }
 });
 
-for (const version of ["1.33.2", "1.33.3", "1.34.1", "1.34.4", "1.35.1", "1.35.2", "1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4"]) {
+for (const version of ["1.33.2", "1.33.3", "1.34.1", "1.34.4", "1.35.1", "1.35.2", "1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4", "1.36.5", "1.36.6", "1.36.7"]) {
   test(`region bridge ${version} scans only a new subtree and leaves old translation in place`, async () => {
     const h = regionHarness(version);
     const root = h.element(null, { marked: true });
@@ -796,7 +799,7 @@ test("the 1.36.4 profile pins the renamed trigger normalizer and the float-ball 
   assert.equal(patchUserscriptHostLifecycleGuard(actual1364HostLifecycleFixture()).changed, true);
 });
 
-for (const version of ["1.36.2", "1.36.3", "1.36.4"]) {
+for (const version of ["1.36.2", "1.36.3", "1.36.4", "1.36.5", "1.36.6", "1.36.7"]) {
   test(`the ${version} region bridge waits for paragraph parses and forwards cancellation`, async () => {
     const h = regionHarness(version);
     const root = h.element();
@@ -808,6 +811,120 @@ for (const version of ["1.36.2", "1.36.3", "1.36.4"]) {
     h.policy.active = false;
     h.policy.generation++;
     assert.equal(scan.shouldContinue(), false);
+  });
+}
+
+test("1.36.5 renamed lifecycle executes and still preserves generation", async () => {
+  globalThis.__imtHostTranslationPolicy = { active: true, generation: 7 };
+  try {
+    const h = lifecycleHarness({}, actual1365HostLifecycleFixture());
+    await h.handler({ translationService: "test", targetLanguage: "en", config: {} }, { __imtHostGeneration: 7 });
+    assert.deepEqual(h.events, [["restore-request", true], "prepareCurrentPage", "startSession", "session"]);
+    assert.equal(patchUserscriptHostLifecycleGuard(h.result.source).reason, "already-patched");
+  } finally { delete globalThis.__imtHostTranslationPolicy; }
+});
+
+for (const version of ["1.36.6", "1.36.7"]) {
+  const fixture = () => actual136ReadingHostLifecycleFixture(version);
+  const context = { translationService: "test", targetLanguage: "en", config: {} };
+  test(`the ${version} lifecycle accepts a current host and rejects a stale generation before leaving reading mode`, async () => {
+    globalThis.__imtHostTranslationPolicy = { active: true, generation: 7 };
+    try {
+      let readingActive = false;
+      const h = lifecycleHarness({ readingActive: () => readingActive }, fixture());
+      await h.handler(context, { __imtHostGeneration: 7 });
+      assert.deepEqual(h.events, [["restore-request", true], "prepareCurrentPage", "startSession", "session"]);
+      assert.equal(patchUserscriptHostLifecycleGuard(h.result.source).reason, "already-patched");
+      h.events.length = 0;
+      readingActive = true;
+      await h.page(context, { __imtHostGeneration: 6 });
+      assert.deepEqual(h.events, []);
+      await h.page(context, { __imtHostGeneration: 7 });
+      assert.deepEqual(h.events, ["leave-reading"]);
+    } finally { delete globalThis.__imtHostTranslationPolicy; }
+  });
+
+  test(`the ${version} native reading handoff URL and host generation both cancel a pending gate`, async () => {
+    const policy = { active: true, generation: 7 };
+    globalThis.__imtHostTranslationPolicy = policy;
+    try {
+      let url = "test:initial", gate = deferred();
+      const h = lifecycleHarness({ ao: () => gate.promise, url: () => url }, fixture());
+      const oldUrl = h.page(context, { __imtHostGeneration: 7 }, undefined, { readingHandoffUrl: url });
+      await new Promise(resolve => setImmediate(resolve));
+      url = "test:changed";
+      gate.resolve({ allowed: true });
+      await oldUrl;
+      assert.deepEqual(h.events, []);
+      gate = deferred();
+      const oldGeneration = h.page(context, { __imtHostGeneration: 7 }, undefined, { readingHandoffUrl: url });
+      await new Promise(resolve => setImmediate(resolve));
+      policy.generation++;
+      gate.resolve({ allowed: true });
+      await oldGeneration;
+      assert.deepEqual(h.events, []);
+      await h.page(context, { __imtHostGeneration: 8 }, undefined, { readingHandoffUrl: url });
+      assert.deepEqual(h.events, [["restore-request", true], "prepareCurrentPage", "startSession", "session"]);
+    } finally { delete globalThis.__imtHostTranslationPolicy; }
+  });
+
+  test(`the ${version} reading session and float-ball cancellation remain effective with no host policy`, async () => {
+    let gate = deferred(), superseded = false, readingCancelled = false;
+    const h = lifecycleHarness({ ao: () => gate.promise, superseded: () => superseded, readingCancelled: () => readingCancelled }, fixture());
+    const floating = h.page(context, { floatBallStartId: 1 });
+    await new Promise(resolve => setImmediate(resolve));
+    superseded = true;
+    gate.resolve({ allowed: true }); await floating;
+    assert.deepEqual(h.events, []);
+    gate = deferred(); superseded = false;
+    const reading = h.page(context, {}, { controller: new AbortController() });
+    await new Promise(resolve => setImmediate(resolve));
+    readingCancelled = true;
+    gate.resolve({ allowed: true }); await reading;
+    assert.deepEqual(h.events, []);
+  });
+
+  test(`the ${version} host retry and service-switch callbacks do not resurrect an old generation`, async () => {
+    const policy = { active: true, generation: 7 };
+    globalThis.__imtHostTranslationPolicy = policy;
+    try {
+      let retry, switchService;
+      const h = lifecycleHarness({ onRetry: fn => retry = fn, onSwitch: fn => switchService = fn, ao: async () => ({ allowed: false }) }, fixture());
+      await h.page(context, { __imtHostGeneration: 7 });
+      assert.equal(typeof retry, "function");
+      assert.equal(typeof switchService, "function");
+      policy.generation++;
+      assert.equal(retry(), false);
+      switchService({ translationService: "new" });
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(h.events, []);
+    } finally { delete globalThis.__imtHostTranslationPolicy; }
+  });
+
+  test(`the ${version} region bridge checks the main engine identity and scoped stopped predicate`, async () => {
+    let stopped = false, checked;
+    const h = regionHarness(version, { stopped: engine => (checked = engine, stopped) });
+    const root = h.element();
+    h.document.roots.set(".vertical-tab-content", [root]);
+    const first = await h.send({ regions: ["settings-content"], __imtHostGeneration: 7 });
+    assert.equal(first.success, true);
+    assert.equal(checked, h.engine);
+    assert.equal(h.scans[0].engineCtx, h.engine);
+    stopped = true;
+    assert.equal(h.scans[0].shouldContinue(), false);
+    assert.deepEqual(await h.send({ regions: ["settings-content"], __imtHostGeneration: 7 }), { success: false, error: "engine-not-ready" });
+    stopped = false;
+    h.runtime.setEngine({ ...h.engine, id: "engine-2" });
+    assert.equal(h.scans[0].shouldContinue(), false);
+  });
+  test(`the ${version} region bridge refuses a changed main-engine getter`, () => {
+    const source = patchUserscriptHostContentBridge(hostRegionBridgeFixture(version)).source;
+    const changed = source.replace("function Wl(){return ", "function Wl(){return changed||");
+    assert.equal(patchUserscriptHostRegionBridge(changed).reason, "anchor-not-found");
+  });
+  test(`the ${version} lifecycle refuses a changed native gate cancellation binding`, () => {
+    const changed = fixture().replace("isCancelled:h,passGate:C,", "isCancelled:void 0,passGate:C,");
+    assert.equal(patchUserscriptHostLifecycleGuard(changed).reason, "ambiguous-anchor");
   });
 }
 

@@ -112,6 +112,21 @@ test("the markdown report names every capability and the verified fallback", () 
   assert.match(markdown, new RegExp("已验证回退版本：v" + report.expectedVersion.replace(/\./g, "\\.")));
 });
 
+test("drift notifications distinguish an unregistered version from a failed registered capability", () => {
+  const unknown = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.35.0"));
+  const known = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.33.3"));
+  const unknownMarkdown = formatRuntimeCompatReport(unknown);
+  const knownMarkdown = formatRuntimeCompatReport(known);
+  assert.match(unknownMarkdown, /需要适配/);
+  assert.match(knownMarkdown, /需要修复/);
+  assert.match(unknownMarkdown, /安装已验证版本并重启 Obsidian/);
+  assert.match(knownMarkdown, /维护者处理/);
+  assert.doesNotMatch(unknownMarkdown, /需要修复/);
+  // Same finding on two days has the same issue body (no notification spam).
+  const later = { ...unknown, checkedAt: "2030-01-01T00:00:00Z" };
+  assert.equal(formatRuntimeCompatReport(later), unknownMarkdown);
+});
+
 test("the CLI reads a local source, writes a JSON report, and returns the drift code", async (t) => {
   const sourcePath = tempSource(t, actual1328HostBridgeFixture().replace("1.32.8", "1.35.0"));
   const reportPath = path.join(path.dirname(sourcePath), "report.md");
