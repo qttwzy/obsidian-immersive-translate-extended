@@ -30,7 +30,7 @@ const {
   patchUserscriptSidePanelMinWidth,
 } = require("../plugin/userscript-compat");
 
-const { diagnoseRuntimeRisk, REFERENCE_PROFILE } = require("./runtime-risk-contract");
+const { diagnoseRuntimeRisk, REFERENCE_PROFILE, REQUIRED_IDS, FUNCTION_GROUPS, BRANCH_TESTS, REGISTRATION_KEYS } = require("./runtime-risk-contract");
 
 const EXIT_CODES = { ok: 0, usage: 1, source: 2, drift: 3 };
 const FETCH_TIMEOUT_MS = 30000;
@@ -169,47 +169,192 @@ function formatRuntimeCompatReport(report) {
   return lines.join("\n");
 }
 
-// Issue bodies also become emails: keep them actionable, not diagnostic dumps.
-// The full report remains available in the Actions run summary.
+// Issue bodies also become emails. Lead with the decision, then present
+// actionable evidence grouped by the monitoring contract (not by guesses
+// about the meaning of individual minified symbols). Do not change risk
+// classification, production gates or signature when formatting the report.
+const ALERT_FEATURES = {
+  hostContentBridge: {
+    label: "宿主内容桥（Dashboard 设置同步、整页翻译）",
+    task: "对照消息分发与配置注册，核对目标语言同步、整页翻译和回复的调用路径；确认相同语义后再修改桥接锚点。",
+    test: "Dashboard 配置读写及目标语言同步、主窗口与独立窗口的翻译指令。",
+  },
+  lifecycleGuard: {
+    label: "生命周期保护（设置窗口自动翻译）",
+    task: "重新定位翻译入口、取消/重试保护、页面恢复以及上下文绑定，确认是重命名还是控制流程改变。",
+    test: "独立设置窗口开启自动翻译，关闭、快速重开及停止翻译后不得出现迟到的翻译结果。",
+  },
+  regionBridge: {
+    label: "区域增量补译（设置窗口新增内容）",
+    task: "先确认生命周期保护，再核对引擎获取与初始化、区域遍历及段落标记，保持增量扫描只作用于目标区域。",
+    test: "切换设置导航后只补译新增内容，已译内容保留；停止或重开后拒绝旧任务。",
+  },
+  sidePanelWidth: {
+    label: "侧栏宽度补丁",
+    task: "核对侧栏宽度声明与定位锚点，仅在确认目标版本支持该补丁时调整。",
+    test: "检查侧栏尺寸、布局与重开行为。",
+  },
+};
+const PROBE_REASONS = {
+  "anchor-not-found": "未找到既有定位锚点",
+  "ambiguous-anchor": "定位锚点不唯一或作用域/调用绑定不符",
+  "partial-patch": "已有补丁标记不完整",
+  "prerequisite-not-patched": "前置桥接补丁未安装",
+  "unsupported-version": "版本/能力未登记或无对应兼容配置，未执行该能力的定位检查",
+  "unexpected-width": "宽度值不同于预期",
+  "source-unreadable": "没有可读取的源码",
+  "invalid-source": "源码无效",
+  "invalid-min-width": "宽度参数不合法",
+  "already-patched": "既有补丁检查通过",
+  "patched": "补丁定位检查通过",
+};
+const RAW_ANCHOR_LABELS = {
+  lifecycleGate: "翻译会话前置门",
+  lifecycleParser: "生命周期状态解析",
+  lifecyclePage: "页面翻译入口",
+  lifecycleContext: "翻译上下文绑定",
+  lifecycleRestore: "上一页面恢复",
+  regionWrapper: "区域遍历包装函数",
+  traverseAssignment: "区域遍历方法绑定",
+  engineGetter: "翻译引擎获取",
+  engineInit: "翻译引擎初始化",
+  engineGetterName: "引擎获取函数名",
+};
+const SUPPLEMENTAL_REASONS = {
+  missing: "旧定位未找到",
+  ambiguous: "定位不唯一",
+  "raw-boundary": "原文函数边界不匹配",
+  "raw-next-function-ambiguous": "后续函数边界不唯一",
+  "raw-handler-binding": "原文处理函数绑定不匹配",
+  "raw-restore-name": "恢复函数名定位不满足旧规则",
+  "static-parse-failed": "源码静态解析未完成",
+  "source-size-or-type": "源码大小或类型不满足检查条件",
+};
+
 function formatRuntimeAlertTitle(report) {
   return report.known
-    ? "[IMT 提醒] 沉浸式翻译 v" + report.version + " 兼容检查异常"
-    : "[IMT 提醒] 沉浸式翻译 v" + report.version + " 可能不兼容，暂缓更新";
+    ? "[IMT 兼容预警] 官方运行时 v" + report.version + " 已登记版本检查异常"
+    : "[IMT 兼容预警] 官方运行时 v" + report.version + " 待适配验证，暂缓更新";
+}
+
+function evidenceGroup(diagnostic, ids) {
+  const changed = ids.filter(id => diagnostic.changed.includes(id));
+  const missing = ids.filter(id => diagnostic.failures.includes(id + ":missing"));
+  const ambiguous = ids.filter(id => diagnostic.failures.includes(id + ":ambiguous"));
+  // A parser/size failure prevents all comparisons, with no per-ID results.
+  const unlocated = diagnostic.checkedFingerprints === 0 ? ids.filter(id => !missing.includes(id) && !ambiguous.includes(id)) : [];
+  const unavailable = missing.length + ambiguous.length + unlocated.length;
+  return { changed, missing, ambiguous, unlocated, compared: ids.length - unavailable, total: ids.length };
+}
+
+function evidenceGroupSummary(group) {
+  return "可比对 " + group.compared + "/" + group.total + " 项，其中 " + group.changed.length +
+    " 项指纹变化；" + (group.total - group.compared) + " 项未取得比对结果。";
+}
+
+function formatEvidenceName(id) {
+  return "`" + id.replace(/^(?:dispatch|registration):/, "") + "`";
+}
+
+function formatEvidenceRows(label, group, showCounts = true) {
+  const lines = ["- **" + label + "：**" + (showCounts ? " " + evidenceGroupSummary(group) : "")];
+  for (const [key, title] of [["changed", "指纹变化"], ["missing", "旧定位未找到"], ["ambiguous", "定位不唯一"]]) {
+    if (group[key].length) lines.push("  - " + title + "：" + group[key].map(formatEvidenceName).join("、"));
+  }
+  if (!showCounts && lines.length === 1) lines[0] += group.unlocated.length ? " 无法完成比较。" : " 无定位异常或指纹变化。";
+  // When parsing could not start, every identifier is unavailable for the
+  // same reason. Show the global cause once, not a fabricated list of misses.
+  return lines;
+}
+
+function formatSupplementalFailure(failure) {
+  const cut = failure.lastIndexOf(":");
+  if (cut < 0) return SUPPLEMENTAL_REASONS[failure] || "`" + failure + "`";
+  const id = failure.slice(0, cut);
+  const reason = failure.slice(cut + 1);
+  const anchor = id.startsWith("anchor:") ? id.slice("anchor:".length) : "";
+  const label = RAW_ANCHOR_LABELS[anchor] || (id === "hostContentBridge" ? "宿主内容桥探测" : reason === "raw-restore-name" ? "页面恢复函数" : "");
+  return (label ? label + " " : "") + "`" + (anchor || id) + "`：" + (SUPPLEMENTAL_REASONS[reason] || PROBE_REASONS[reason] || "`" + reason + "`");
 }
 
 function formatRuntimeAlert(report) {
   const version = "v" + report.version;
   const fallback = "v" + report.expectedVersion;
-  const lines = [];
-  if (report.known) {
-    lines.push("沉浸式翻译 " + version + " 此前已纳入支持范围，但这次自动检查发现异常。尚未确认实际使用时是否会出错。");
-  } else {
-    lines.push("沉浸式翻译发布了 " + version + "，自动检查发现它与 Obsidian 插件的对接方式可能有变化，尚未确认新版本能否正常使用。");
-  }
-  const visible = {
-    hostContentBridge: "官方设置页（Dashboard）的配置同步",
-    lifecycleGuard: "设置窗口的自动翻译",
-    regionBridge: "设置窗口新增内容的局部补译",
-    sidePanelWidth: "沉浸式翻译侧栏宽度",
-  };
+  const baseline = resolveRuntimeCompatibility(report.expectedVersion);
+  const diagnostic = report.diagnostic;
+  const lines = [
+    report.known
+      ? "官方运行时 " + version + " 此前已登记支持，本次兼容检查发现异常，需要核查。"
+      : "官方运行时 " + version + " 尚未登记支持；相关代码有变化或无法确认一致，需要进行适配验证。",
+    "这是静态检查结论，并非已确认的实机故障。",
+  ];
+  // The inspected artifact is the currently served upstream script; installed
+  // copies do not change simply because upstream published a new version.
   if (!report.known) {
-    const baseline = resolveRuntimeCompatibility(report.expectedVersion);
-    const disabled = RUNTIME_CAPABILITY_NAMES.filter(name => baseline.capabilities[name] && !report.capabilities[name]?.enabled).map(name => visible[name]);
-    lines.push("", "**对你的影响：** 已安装的 " + fallback + " 不会因这次上游发布而改变。");
-    if (disabled.length) lines.push("若换装 " + version + "，插件将暂时关闭原本支持的功能：" + disabled.join("、") + "，直到确认兼容。");
-    if (report.capabilities.hostContentBridge?.enabled) lines.push("官方设置页的配置同步通过了代码检查，但尚未在 Obsidian 中实际测试。");
-    lines.push("", "**你现在要做什么：** 正常使用 " + fallback + " 即可，不必升级；若已换装新版本，可在插件设置中安装已验证版本并重启 Obsidian。");
+    const disabled = RUNTIME_CAPABILITY_NAMES.filter(name => baseline.capabilities[name] && !report.capabilities[name]?.enabled);
+    lines.push("已安装的 " + fallback + " 不受此次上游脚本变化影响。" +
+      (disabled.length ? "若换装 " + version + "，原本支持的" + disabled.map(name => ALERT_FEATURES[name].label).join("、") + "暂时不可用，应优先核查并适配。" : ""));
+    if (report.capabilities.hostContentBridge?.enabled) lines.push("Dashboard 桥接层通过静态定位检查，仍需核实调用路径与实机行为。");
+    lines.push("建议继续使用 " + fallback + "；若已换装新版本，可在插件设置中安装已验证版本并重启 Obsidian。");
   } else {
-    const failed = report.failedDeclared.map(name => visible[name]);
-    lines.push("", "**对你的影响：** " + (failed.length ? "本次检查异常涉及：" + failed.join("、") + "。" : "检查发现它与本插件的对接方式可能有变化，具体受影响的功能仍需确认。") + "这不是对实际故障的确认。");
-    if (report.version === report.expectedVersion) {
-      lines.push("", "**你现在要做什么：** 暂缓重新下载这个运行时；若现有安装正常，可继续使用并等待核查。");
+    if (report.failedDeclared.length) lines.push("本次未通过静态补丁检查的是：" + report.failedDeclared.map(name => ALERT_FEATURES[name].label).join("、") + "。");
+    lines.push(report.version === report.expectedVersion
+      ? "应暂缓重新下载这个运行时；现有安装若正常，可继续使用并等待核查。"
+      : "暂缓换装 " + version + "；如已换装，可在插件设置中安装已验证的 " + fallback + " 并重启 Obsidian。");
+  }
+  lines.push("", "## 1. 功能影响和适配方向", "", "检测对象：沉浸式翻译 " + version + " 官方 userscript（" + (report.source === "official-cdn" ? "官方 CDN" : "本地源码重放") + "）。");
+  if (diagnostic) {
+    lines.push("", "以实机验证过的 v" + diagnostic.referenceVersion + " 为基线，本次取得 " +
+      diagnostic.checkedFingerprints + "/" + diagnostic.expectedFingerprints + " 项可比对指纹：" +
+      diagnostic.changed.length + " 项变化、" + (diagnostic.checkedFingerprints - diagnostic.changed.length) +
+      " 项一致，另有 " + (diagnostic.expectedFingerprints - diagnostic.checkedFingerprints) + " 项无法比对。");
+  } else {
+    lines.push("", "此已登记旧版本只执行对应兼容配置的补丁定位检查；不适用当前参考版本的指纹统计。");
+  }
+  for (const name of RUNTIME_CAPABILITY_NAMES) {
+    const capability = report.capabilities[name];
+    const feature = ALERT_FEATURES[name];
+    const baselineEnabled = baseline.capabilities[name] === true;
+    const gate = capability.declared ? "已登记支持" : "尚未登记支持";
+    const reason = PROBE_REASONS[capability.reason] || "`" + capability.reason + "`";
+    const group = diagnostic && FUNCTION_GROUPS[name] ? evidenceGroup(diagnostic, FUNCTION_GROUPS[name]) : null;
+    lines.push("", "**" + feature.label + "**");
+    if (name === "sidePanelWidth" && !baselineEnabled && !capability.enabled && !capability.declared) {
+      lines.push("- " + fallback + " 本来就不启用此补丁；" + version + " 保持关闭。本次定位结果：" + reason + "。不属于新增功能损失。");
+      continue;
+    }
+    if (name === "hostContentBridge") {
+      lines.push("- 生产策略按定位检查决定是否启用；本次" + reason + "，" + (capability.enabled ? "桥接层仍可启用（未实机验证新结果）。" : "桥接层无法启用。"));
+    } else if (capability.reason === "unsupported-version" && !capability.declared) {
+      lines.push("- " + fallback + (baselineEnabled ? " 已支持该能力" : " 未开放该能力") + "；本插件尚未为 " + version + " 开放该能力，因此主动关闭。本次没有执行该功能的生产定位检查，不能据此断言接口失效。");
     } else {
-      lines.push("", "**你现在要做什么：** 暂缓换装 " + version + "；如已换装，可在插件设置中安装已验证的 " + fallback + " 并重启 Obsidian。");
+      lines.push("- " + gate + "；" + reason + "，当前" + (capability.enabled ? "可启用" : "关闭") + "（静态结果）。");
+    }
+    if (group) lines.push("- 相关函数：" + evidenceGroupSummary(group));
+    const needReview = report.failedDeclared.includes(name) || !report.known || (group && (group.changed.length || group.compared < group.total));
+    if (needReview) lines.push("- **适配建议：** " + feature.task, "- **验收：** " + feature.test);
+  }
+  if (diagnostic) {
+    lines.push("", "## 2. 具体变动线索（供开发和 Agent 定位）", "",
+      "指纹比较考虑了函数文本及所在作用域。官方压缩后的变量/函数名变化也会触发差异；“旧定位未找到”不代表该功能已被删除。以下按监控契约分组，不推断每个压缩符号的业务语义。");
+    for (const [name, ids] of Object.entries(FUNCTION_GROUPS)) {
+      lines.push(...formatEvidenceRows(ALERT_FEATURES[name].label + "函数", evidenceGroup(diagnostic, ids), false));
+    }
+    lines.push(...formatEvidenceRows("消息分发分支（共享调用入口）", evidenceGroup(diagnostic, Object.keys(BRANCH_TESTS).map(name => "dispatch:" + name))),
+      ...formatEvidenceRows("消息注册属性（共享配置与翻译入口）", evidenceGroup(diagnostic, REGISTRATION_KEYS.map(name => "registration:" + name))),
+      ...formatEvidenceRows("区域段落标记", evidenceGroup(diagnostic, ["region:marking"])),
+      ...formatEvidenceRows("生产定位规则聚合签名", evidenceGroup(diagnostic, ["raw:production-anchors"])));
+    const evidenceFailures = new Set(REQUIRED_IDS.flatMap(id => [id + ":missing", id + ":ambiguous"]));
+    const supplemental = diagnostic.failures.filter(failure => !evidenceFailures.has(failure));
+    if (supplemental.length) {
+      lines.push("", "**补充定位异常（不重复计入 " + diagnostic.expectedFingerprints + " 项分母）：**");
+      for (const failure of supplemental) lines.push("- " + formatSupplementalFailure(failure));
     }
   }
-  lines.push("", "**维护计划：** 对比官方脚本，确认是否需要修改插件；完成必要的回归和实机验证后再宣布支持。",
-    "", "[查看完整技术诊断（Actions 运行记录）](https://github.com/qttwzy/obsidian-immersive-translate-extended/actions/workflows/runtime-compat-watch.yml)",
+  lines.push("", "## " + (diagnostic ? "3" : "2") + ". 处理及发布条件", "",
+    "检查 `plugin/userscript-compat.js` 的兼容定位逻辑，结合 `scripts/runtime-risk-contract.js` 的监测分组对照两版源码。仅修改证实失效的兼容逻辑；通过相关回归和 Obsidian 实机验证后，再更新 `plugin/runtime-contract.js` 的版本登记、监控基线并决定是否发布插件。",
+    "检查仅覆盖接入现有桥接功能的相关接口；不能据此认定翻译引擎整体、Dashboard 完整登录流程或 PDF 功能兼容性。",
+    "", "[完整技术诊断（Actions 运行记录）](https://github.com/qttwzy/obsidian-immersive-translate-extended/actions/workflows/runtime-compat-watch.yml)",
     "", "<!-- imt-runtime-risk: " + report.riskSignature + " -->");
   return lines.join("\n");
 }

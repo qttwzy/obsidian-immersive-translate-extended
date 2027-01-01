@@ -214,27 +214,34 @@ test("parseArgs accepts the documented flags", () => {
   assert.match(parseArgs(["--report"]).error, /needs a value/);
 });
 
-test("alert email explains user impact without dumping diagnostic details", () => {
+test("alert email explains user impact, adaptation work, evidence and verification limits", () => {
   const latest = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.8"));
   const message = formatRuntimeAlert(latest);
-  assert.match(formatRuntimeAlertTitle(latest), /v1\.36\.8 可能不兼容，暂缓更新/);
-  assert.match(message, /^沉浸式翻译发布了 v1\.36\.8/);
-  assert.match(message, /已安装的 v1\.36\.7 不会因这次上游发布而改变/);
-  assert.match(message, /设置窗口的自动翻译/);
-  assert.match(message, /新增内容的局部补译/);
-  assert.doesNotMatch(message, /侧栏宽度/);
-  assert.match(message, /尚未在 Obsidian 中实际测试/);
-  assert.match(message, /你现在要做什么.*正常使用 v1\.36\.7/);
-  assert.match(message, /维护计划/);
+  assert.match(formatRuntimeAlertTitle(latest), /v1\.36\.8 待适配验证，暂缓更新/);
+  assert.match(message, /^官方运行时 v1\.36\.8 尚未登记支持/);
+  assert.match(message, /静态检查结论，并非已确认的实机故障/);
+  assert.match(message, /已安装的 v1\.36\.7 不受此次上游脚本变化影响/);
+  assert.match(message, /设置窗口自动翻译/);
+  assert.match(message, /设置窗口新增内容/);
+  assert.match(message, /侧栏宽度补丁[\s\S]*本来就不启用此补丁/);
+  assert.match(message, /本次没有执行该功能的生产定位检查/);
+  assert.match(message, /建议继续使用 v1\.36\.7/);
+  assert.match(message, /优先核查并适配/);
+  assert.match(message, /适配建议[\s\S]*验收/);
+  assert.match(message, /可比对指纹/);
+  assert.match(message, /消息分发分支/);
+  assert.match(message, /消息注册属性/);
+  assert.match(message, /区域段落标记/);
+  assert.match(message, /完整技术诊断/);
   assert.match(message, /actions\/workflows\/runtime-compat-watch\.yml/);
   assert.match(message, /<!-- imt-runtime-risk: [a-f0-9]{64} -->/);
-  assert.doesNotMatch(message, /锚点|指纹|矩阵|退出码|missing|unsupported-version/);
+  assert.doesNotMatch(message, /退出码|changedFingerprints|unsupported-version/);
   const known = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.33.3"));
   const knownMessage = formatRuntimeAlert(known);
-  assert.match(formatRuntimeAlertTitle(known), /兼容检查异常/);
-  assert.match(knownMessage, /此前已纳入支持范围/);
-  assert.match(knownMessage, /本次检查异常涉及/);
-  assert.match(knownMessage, /不是对实际故障的确认/);
+  assert.match(formatRuntimeAlertTitle(known), /已登记版本检查异常/);
+  assert.match(knownMessage, /此前已登记支持/);
+  assert.match(knownMessage, /本次未通过静态补丁检查/);
+  assert.match(knownMessage, /并非已确认的实机故障/);
   const sameFallback = { ...known, version: known.expectedVersion };
   assert.match(formatRuntimeAlert(sameFallback), /暂缓重新下载这个运行时/);
   assert.doesNotMatch(formatRuntimeAlert(sameFallback), /安装已验证的/);
@@ -258,4 +265,36 @@ test("the CLI emits neither report nor compatibility email if the remote source 
   assert.equal(await runRuntimeCompatCheck(["--report", reportPath, "--issue-report", alertPath], io), EXIT_CODES.source);
   assert.equal(fs.existsSync(reportPath), false);
   assert.equal(fs.existsSync(alertPath), false);
+});
+
+test("maintainer alert separates comparable evidence, missing or ambiguous IDs, and supplemental failures", () => {
+  const report = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.8"));
+  // A bounded synthetic diagnostic isolates rendering without claiming any
+  // real upstream function semantics. Only one changed and two missing IDs.
+  report.diagnostic = { ...report.diagnostic, checkedFingerprints: 50, expectedFingerprints: 52,
+    changed: ["MHt"], failures: ["EHt:missing", "qS:ambiguous", "anchor:regionWrapper:missing", "Fet:raw-restore-name"] };
+  const message = formatRuntimeAlert(report);
+  assert.match(message, /50\/52 项可比对指纹：1 项变化、49 项一致，另有 2 项无法比对/);
+  assert.match(message, /宿主内容桥[\s\S]*可比对 9\/10 项，其中 1 项指纹变化；1 项未取得比对结果/);
+  assert.match(message, /指纹变化：`MHt`/);
+  assert.match(message, /旧定位未找到：`EHt`/);
+  assert.match(message, /定位不唯一：`qS`/);
+  assert.match(message, /补充定位异常（不重复计入 52 项分母）/);
+  assert.match(message, /区域遍历包装函数 `regionWrapper`：旧定位未找到/);
+  assert.match(message, /`Fet`：恢复函数名定位不满足旧规则/);
+  assert.doesNotMatch(message, /EHt:missing|qS:ambiguous|anchor:regionWrapper:missing/);
+  assert.equal((message.match(/`EHt`/g) || []).length, 1);
+  assert.equal((message.match(/`qS`/g) || []).length, 1);
+  assert.equal((message.match(/`Fet`/g) || []).length, 1);
+});
+
+test("unparseable diagnostic is not misreported as missing every old identifier", () => {
+  const report = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.8"));
+  report.diagnostic = { ...report.diagnostic, checkedFingerprints: 0, expectedFingerprints: 52,
+    changed: [], failures: ["static-parse-failed"] };
+  const message = formatRuntimeAlert(report);
+  assert.match(message, /0\/52 项可比对指纹：0 项变化、0 项一致，另有 52 项无法比对/);
+  assert.match(message, /源码静态解析未完成/);
+  assert.doesNotMatch(message, /旧定位未找到：`/);
+  assert.doesNotMatch(message, /可比对 10\/10|可比对 18\/18|可比对 11\/11/);
 });
