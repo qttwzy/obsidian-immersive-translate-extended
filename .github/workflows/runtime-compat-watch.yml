@@ -1,4 +1,4 @@
-name: Runtime compatibility watch
+name: IMT 兼容性每日检测
 
 on:
   schedule:
@@ -34,7 +34,7 @@ jobs:
         id: compat
         run: |
           set +e
-          node scripts/check-runtime-compat.js --json --report runtime-compat.md > runtime-compat.json
+          node scripts/check-runtime-compat.js --json --report runtime-compat.md --issue-report runtime-alert.md > runtime-compat.json
           code=$?
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -43,15 +43,15 @@ jobs:
           # failing on the missing files here; the final step fails the job.
           if [ -s runtime-compat.md ]; then
             echo "version=$(node -p 'require("./runtime-compat.json").version || "unknown"')" >> "$GITHUB_OUTPUT"
-            echo "status=$(node -p 'require("./runtime-compat.json").status')" >> "$GITHUB_OUTPUT"
+            echo "title=$(node -p 'require("./scripts/check-runtime-compat").formatRuntimeAlertTitle(require("./runtime-compat.json"))')" >> "$GITHUB_OUTPUT"
             echo "risk_signature=$(node -p 'require("./runtime-compat.json").riskSignature || ""')" >> "$GITHUB_OUTPUT"
             cat runtime-compat.md >> "$GITHUB_STEP_SUMMARY"
           else
             echo "version=unknown" >> "$GITHUB_OUTPUT"
             {
-              echo "## 官方运行时兼容冒烟"
+              echo "## IMT 兼容性检测未完成"
               echo ""
-              echo "- 结果：来源不可读或监控器未完成（退出码 $code），未产生报告；详见上方步骤日志。"
+              echo "本次未能获取或分析官方脚本，无法判断兼容性；这不表示插件不兼容。请查看步骤日志，待检测恢复后再判断。（退出码：$code）"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
@@ -60,15 +60,10 @@ jobs:
         if: steps.compat.outputs.code == '3'
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNTIME_VERSION: ${{ steps.compat.outputs.version }}
-          RUNTIME_STATUS: ${{ steps.compat.outputs.status }}
+          RUNTIME_ALERT_TITLE: ${{ steps.compat.outputs.title }}
           RUNTIME_RISK_SIGNATURE: ${{ steps.compat.outputs.risk_signature }}
         run: |
-          if [ "$RUNTIME_STATUS" = "risk" ]; then
-            title="[IMT 兼容性预警] 官方运行时 v${RUNTIME_VERSION} 相关接口风险"
-          else
-            title="[IMT 兼容性预警] 官方运行时 v${RUNTIME_VERSION} 能力探测失败"
-          fi
+          title="$RUNTIME_ALERT_TITLE"
           echo "::warning title=IMT runtime compatibility::$title"
           if ! [[ "$RUNTIME_RISK_SIGNATURE" =~ ^[a-f0-9]{64}$ ]]; then
             echo "Missing or invalid risk signature." >&2
@@ -84,29 +79,30 @@ jobs:
             fi
             previous_signature=$(printf '%s\n' "$previous_report" | sed -nE 's/^<!-- imt-runtime-risk: ([a-f0-9]{64}) -->$/\1/p')
             if [ "$previous_signature" != "$RUNTIME_RISK_SIGNATURE" ]; then
-              gh issue comment "$existing" --body-file runtime-compat.md
+              gh issue comment "$existing" --body-file runtime-alert.md
             else
               echo "Unchanged relevant interface risk; no new issue comment."
             fi
-            if [ "$previous_report" != "$(cat runtime-compat.md)" ]; then
+            if [ "$previous_report" != "$(cat runtime-alert.md)" ]; then
               # Keep the latest version visible without sending a fresh issue
               # comment if only version metadata changed.
-              gh issue edit "$existing" --body-file runtime-compat.md
+              gh issue edit "$existing" --body-file runtime-alert.md
             fi
           else
             gh issue create \
               --title "$title" \
               --label runtime-drift \
-              --body-file runtime-compat.md
+              --body-file runtime-alert.md
           fi
 
       # Drift is a successfully detected and reported compatibility finding,
       # not a broken monitoring job. Reserve failure mail for checker or
       # notification delivery errors; the issue is the compatibility alert.
-      - name: Fail when the checker could not complete
+      - name: IMT 检测未完成（非兼容性结论）
         if: steps.compat.outputs.code != '0' && steps.compat.outputs.code != '3'
         env:
           CHECK_EXIT_CODE: ${{ steps.compat.outputs.code }}
         run: |
+          echo "::error title=IMT 检测未完成::无法判断兼容性，请查看检测日志（退出码 $CHECK_EXIT_CODE）；不代表插件故障。"
           echo "check-runtime-compat exited with $CHECK_EXIT_CODE" >&2
           exit 1

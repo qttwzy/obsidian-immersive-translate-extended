@@ -169,18 +169,64 @@ function formatRuntimeCompatReport(report) {
   return lines.join("\n");
 }
 
+// Issue bodies also become emails: keep them actionable, not diagnostic dumps.
+// The full report remains available in the Actions run summary.
+function formatRuntimeAlertTitle(report) {
+  return report.known
+    ? "[IMT 提醒] 沉浸式翻译 v" + report.version + " 兼容检查异常"
+    : "[IMT 提醒] 沉浸式翻译 v" + report.version + " 可能不兼容，暂缓更新";
+}
+
+function formatRuntimeAlert(report) {
+  const version = "v" + report.version;
+  const fallback = "v" + report.expectedVersion;
+  const lines = [];
+  if (report.known) {
+    lines.push("沉浸式翻译 " + version + " 此前已纳入支持范围，但这次自动检查发现异常。尚未确认实际使用时是否会出错。");
+  } else {
+    lines.push("沉浸式翻译发布了 " + version + "，自动检查发现它与 Obsidian 插件的对接方式可能有变化，尚未确认新版本能否正常使用。");
+  }
+  const visible = {
+    hostContentBridge: "官方设置页（Dashboard）的配置同步",
+    lifecycleGuard: "设置窗口的自动翻译",
+    regionBridge: "设置窗口新增内容的局部补译",
+    sidePanelWidth: "沉浸式翻译侧栏宽度",
+  };
+  if (!report.known) {
+    const baseline = resolveRuntimeCompatibility(report.expectedVersion);
+    const disabled = RUNTIME_CAPABILITY_NAMES.filter(name => baseline.capabilities[name] && !report.capabilities[name]?.enabled).map(name => visible[name]);
+    lines.push("", "**对你的影响：** 已安装的 " + fallback + " 不会因这次上游发布而改变。");
+    if (disabled.length) lines.push("若换装 " + version + "，插件将暂时关闭原本支持的功能：" + disabled.join("、") + "，直到确认兼容。");
+    if (report.capabilities.hostContentBridge?.enabled) lines.push("官方设置页的配置同步通过了代码检查，但尚未在 Obsidian 中实际测试。");
+    lines.push("", "**你现在要做什么：** 正常使用 " + fallback + " 即可，不必升级；若已换装新版本，可在插件设置中安装已验证版本并重启 Obsidian。");
+  } else {
+    const failed = report.failedDeclared.map(name => visible[name]);
+    lines.push("", "**对你的影响：** " + (failed.length ? "本次检查异常涉及：" + failed.join("、") + "。" : "检查发现它与本插件的对接方式可能有变化，具体受影响的功能仍需确认。") + "这不是对实际故障的确认。");
+    if (report.version === report.expectedVersion) {
+      lines.push("", "**你现在要做什么：** 暂缓重新下载这个运行时；若现有安装正常，可继续使用并等待核查。");
+    } else {
+      lines.push("", "**你现在要做什么：** 暂缓换装 " + version + "；如已换装，可在插件设置中安装已验证的 " + fallback + " 并重启 Obsidian。");
+    }
+  }
+  lines.push("", "**维护计划：** 对比官方脚本，确认是否需要修改插件；完成必要的回归和实机验证后再宣布支持。",
+    "", "[查看完整技术诊断（Actions 运行记录）](https://github.com/qttwzy/obsidian-immersive-translate-extended/actions/workflows/runtime-compat-watch.yml)",
+    "", "<!-- imt-runtime-risk: " + report.riskSignature + " -->");
+  return lines.join("\n");
+}
+
 function parseArgs(argv) {
-  const options = { source: "", url: "", report: "", json: false, help: false };
+  const options = { source: "", url: "", report: "", issueReport: "", json: false, help: false };
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
     if (argument === "--json") options.json = true;
     else if (argument === "--help") options.help = true;
-    else if (argument === "--source" || argument === "--url" || argument === "--report") {
+    else if (argument === "--source" || argument === "--url" || argument === "--report" || argument === "--issue-report") {
       const value = argv[++index];
       if (typeof value !== "string" || !value) return { error: argument + " needs a value" };
       if (argument === "--source") options.source = value;
       else if (argument === "--url") options.url = value;
-      else options.report = value;
+      else if (argument === "--report") options.report = value;
+      else options.issueReport = value;
     } else return { error: "unknown argument: " + argument };
   }
   return { options };
@@ -203,7 +249,7 @@ async function runRuntimeCompatCheck(argv, io) {
   }
   const { options } = parsed;
   if (options.help) {
-    output.write("Usage: node scripts/check-runtime-compat.js [--source <file>] [--url <url>] [--json] [--report <file>]\n");
+    output.write("Usage: node scripts/check-runtime-compat.js [--source <file>] [--url <url>] [--json] [--report <file>] [--issue-report <file>]\n");
     return EXIT_CODES.ok;
   }
   const url = options.url || OFFICIAL_RUNTIME_URL;
@@ -227,6 +273,7 @@ async function runRuntimeCompatCheck(argv, io) {
   }
   const markdown = formatRuntimeCompatReport(report);
   if (options.report) fs.writeFileSync(options.report, markdown + "\n", "utf8");
+  if (options.issueReport && report.exitCode === EXIT_CODES.drift) fs.writeFileSync(options.issueReport, formatRuntimeAlert(report) + "\n", "utf8");
   if (options.json) output.write(JSON.stringify(report, null, 2) + "\n");
   else output.write(markdown + "\n");
   return report.exitCode;
@@ -247,6 +294,8 @@ module.exports = {
   probeSource,
   buildRuntimeCompatReport,
   formatRuntimeCompatReport,
+  formatRuntimeAlert,
+  formatRuntimeAlertTitle,
   parseArgs,
   runRuntimeCompatCheck,
 };

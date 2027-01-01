@@ -10,6 +10,8 @@ const {
   EXIT_CODES,
   buildRuntimeCompatReport,
   formatRuntimeCompatReport,
+  formatRuntimeAlert,
+  formatRuntimeAlertTitle,
   parseArgs,
   runRuntimeCompatCheck,
 } = require("../scripts/check-runtime-compat");
@@ -132,6 +134,7 @@ test("risk notifications distinguish unresolved unknown-version evidence from a 
 test("the CLI reads a local source, writes a JSON report, and returns the drift code", async (t) => {
   const sourcePath = tempSource(t, actual1328HostBridgeFixture().replace("1.32.8", "1.35.0"));
   const reportPath = path.join(path.dirname(sourcePath), "report.md");
+  const alertPath = path.join(path.dirname(sourcePath), "alert.md");
   const output = [];
   const io = {
     stdout: { write(chunk) { output.push(String(chunk)); return true; } },
@@ -139,13 +142,14 @@ test("the CLI reads a local source, writes a JSON report, and returns the drift 
     fetchRuntime: async () => { throw new Error("network must not be used with --source"); },
   };
 
-  const code = await runRuntimeCompatCheck(["--source", sourcePath, "--json", "--report", reportPath], io);
+  const code = await runRuntimeCompatCheck(["--source", sourcePath, "--json", "--report", reportPath, "--issue-report", alertPath], io);
 
   assert.equal(code, EXIT_CODES.drift);
   const report = JSON.parse(output.join(""));
   assert.equal(report.version, "1.35.0");
   assert.equal(report.source, sourcePath);
   assert.match(fs.readFileSync(reportPath, "utf8"), /官方运行时兼容冒烟/);
+  assert.equal(fs.readFileSync(alertPath, "utf8"), formatRuntimeAlert(report) + "\n");
 });
 
 test("the CLI fetches the official source when no local file is given", async () => {
@@ -204,8 +208,54 @@ test("the CLI reports an unreadable version instead of drift", async (t) => {
 
 test("parseArgs accepts the documented flags", () => {
   assert.deepEqual(parseArgs(["--source", "a.js", "--json", "--report", "r.md", "--url", "https://example.com/x.js"]), {
-    options: { source: "a.js", url: "https://example.com/x.js", report: "r.md", json: true, help: false },
+    options: { source: "a.js", url: "https://example.com/x.js", report: "r.md", issueReport: "", json: true, help: false },
   });
   assert.equal(parseArgs(["--help"]).options.help, true);
   assert.match(parseArgs(["--report"]).error, /needs a value/);
+});
+
+test("alert email explains user impact without dumping diagnostic details", () => {
+  const latest = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.8"));
+  const message = formatRuntimeAlert(latest);
+  assert.match(formatRuntimeAlertTitle(latest), /v1\.36\.8 可能不兼容，暂缓更新/);
+  assert.match(message, /^沉浸式翻译发布了 v1\.36\.8/);
+  assert.match(message, /已安装的 v1\.36\.7 不会因这次上游发布而改变/);
+  assert.match(message, /设置窗口的自动翻译/);
+  assert.match(message, /新增内容的局部补译/);
+  assert.doesNotMatch(message, /侧栏宽度/);
+  assert.match(message, /尚未在 Obsidian 中实际测试/);
+  assert.match(message, /你现在要做什么.*正常使用 v1\.36\.7/);
+  assert.match(message, /维护计划/);
+  assert.match(message, /actions\/workflows\/runtime-compat-watch\.yml/);
+  assert.match(message, /<!-- imt-runtime-risk: [a-f0-9]{64} -->/);
+  assert.doesNotMatch(message, /锚点|指纹|矩阵|退出码|missing|unsupported-version/);
+  const known = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.33.3"));
+  const knownMessage = formatRuntimeAlert(known);
+  assert.match(formatRuntimeAlertTitle(known), /兼容检查异常/);
+  assert.match(knownMessage, /此前已纳入支持范围/);
+  assert.match(knownMessage, /本次检查异常涉及/);
+  assert.match(knownMessage, /不是对实际故障的确认/);
+  const sameFallback = { ...known, version: known.expectedVersion };
+  assert.match(formatRuntimeAlert(sameFallback), /暂缓重新下载这个运行时/);
+  assert.doesNotMatch(formatRuntimeAlert(sameFallback), /安装已验证的/);
+});
+
+test("the CLI emits a technical report but no email for a clean runtime", async (t) => {
+  const sourcePath = tempSource(t, registeredLegacyFixture());
+  const reportPath = path.join(path.dirname(sourcePath), "full.md");
+  const alertPath = path.join(path.dirname(sourcePath), "alert.md");
+  const io = { stdout: { write() {} }, stderr: { write() {} } };
+  assert.equal(await runRuntimeCompatCheck(["--source", sourcePath, "--report", reportPath, "--issue-report", alertPath], io), EXIT_CODES.ok);
+  assert.ok(fs.existsSync(reportPath));
+  assert.equal(fs.existsSync(alertPath), false);
+});
+
+test("the CLI emits neither report nor compatibility email if the remote source is unavailable", async (t) => {
+  const sourcePath = tempSource(t, "unused");
+  const reportPath = path.join(path.dirname(sourcePath), "full.md");
+  const alertPath = path.join(path.dirname(sourcePath), "alert.md");
+  const io = { stdout: { write() {} }, stderr: { write() {} }, fetchRuntime: async () => { throw new Error("HTTP 503"); } };
+  assert.equal(await runRuntimeCompatCheck(["--report", reportPath, "--issue-report", alertPath], io), EXIT_CODES.source);
+  assert.equal(fs.existsSync(reportPath), false);
+  assert.equal(fs.existsSync(alertPath), false);
 });

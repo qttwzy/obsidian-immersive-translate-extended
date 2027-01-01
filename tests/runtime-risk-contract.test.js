@@ -160,20 +160,20 @@ test("the real Issue workflow comments only on a changed relevant-risk signature
     'gh() {',
     '  printf "%s\\n" "$*" >> "$GH_TEST_LOG";',
     '  case "$1 $2" in',
-    '    "issue list") printf "%s\\n" 16 ;;',
+    '    "issue list") printf "%s\\n" "$GH_TEST_NUMBER" ;;',
     '    "issue view") if [[ "$*" == *".title"* ]]; then printf "%s\\n" "$GH_TEST_TITLE"; else printf "%s\\n" "$GH_TEST_REPORT"; fi ;;',
     '  esac',
     '}',
   ].join("\n");
   const previous = "官方版本：1.36.8\n<!-- imt-runtime-risk: " + "a".repeat(64) + " -->";
-  function run(signature) {
+  function run(signature, number = "16", body = previous) {
     const report = "官方版本：1.36.9\n<!-- imt-runtime-risk: " + signature + " -->";
-    fs.writeFileSync(path.join(directory, "runtime-compat.md"), report + "\n");
+    fs.writeFileSync(path.join(directory, "runtime-alert.md"), report + "\n");
     fs.writeFileSync(log, "");
     const result = spawnSync("bash", ["-euo", "pipefail", "-c", fake + "\n" + script], {
       cwd: directory, encoding: "utf8", env: { ...process.env,
-        RUNTIME_STATUS: "risk", RUNTIME_VERSION: "1.36.9", RUNTIME_RISK_SIGNATURE: signature,
-        GH_TEST_LOG: log, GH_TEST_TITLE: "[IMT 兼容性预警] 官方运行时 v1.36.8 相关接口风险", GH_TEST_REPORT: previous,
+        RUNTIME_ALERT_TITLE: "[IMT 提醒] 沉浸式翻译 v1.36.9 可能不兼容，暂缓更新", RUNTIME_RISK_SIGNATURE: signature,
+        GH_TEST_LOG: log, GH_TEST_TITLE: "[IMT 兼容性预警] 官方运行时 v1.36.8 相关接口风险", GH_TEST_REPORT: body, GH_TEST_NUMBER: number,
       },
     });
     assert.equal(result.status, 0, result.stderr);
@@ -181,7 +181,10 @@ test("the real Issue workflow comments only on a changed relevant-risk signature
   }
   const unchanged = run("a".repeat(64));
   assert.match(unchanged, /issue edit 16 --title .*1\.36\.9/);
-  assert.match(unchanged, /issue edit 16 --body-file runtime-compat\.md/);
+  assert.match(unchanged, /issue edit 16 --body-file runtime-alert\.md/);
   assert.doesNotMatch(unchanged, /issue comment/);
-  assert.match(run("b".repeat(64)), /issue comment 16 --body-file runtime-compat\.md/);
+  assert.match(run("b".repeat(64)), /issue comment 16 --body-file runtime-alert\.md/);
+  assert.match(run("a".repeat(64), ""), /issue create .*--body-file runtime-alert\.md/);
+  const exact = "官方版本：1.36.9\n<!-- imt-runtime-risk: " + "a".repeat(64) + " -->";
+  assert.doesNotMatch(run("a".repeat(64), "16", exact), /issue comment|--body-file/);
 });
