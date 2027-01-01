@@ -62,25 +62,26 @@ const REGION_FIXTURE_SHAPES = {
   "1.36.4": { wrapper: "YM", traverser: "Gy", timer: "cy", marks: "_r", stopped: "Nr", engine: "Ye", context: "Si", entry: "Nr()||n?.shouldContinue?.()===!1", deferred: true },
   "1.36.5": { wrapper: "iE", traverser: "Qy", timer: "gy", marks: "_r", stopped: "Nr", engine: "Ye", context: "Si", entry: "Nr()||n?.shouldContinue?.()===!1", deferred: true },
   "1.36.6": { wrapper: "i2", traverser: "Hy", timer: "vy", marks: "Dr", stopped: "ai", engine: "kn", reading: "zh", context: "oi", deferred: true },
+  "1.36.8": { wrapper: "l2", traverser: "Fy", timer: "yy", marks: "Pr", stopped: "gi", engine: "kn", reading: "_h", getter: "eu", context: "di", deferred: true },
   "1.36.7": { wrapper: "qS", traverser: "ky", timer: "ly", marks: "Ir", stopped: "ai", engine: "Dn", reading: "Eh", context: "oi", deferred: true },
 };
 
 function hostRegionBridgeFixture(version = "1.33.2") {
   const shape = REGION_FIXTURE_SHAPES[version] || REGION_FIXTURE_SHAPES["1.33.2"];
-  const { wrapper, traverser, timer, marks, stopped, engine, context, entry, deferred, reading } = shape;
+  const { wrapper, traverser, timer, marks, stopped, engine, context, entry, deferred, reading, getter = "Wl" } = shape;
   // 1.36.2 collects paragraph parses only when the caller asks to wait for
   // them; the fixture echoes that option into the traversal request.
   const wrapperBody = reading
-    ? `let i=e.readingRoot,o=i?()=>!ai(e)&&i.contains(t)&&n?.shouldContinue?.()!==!1:n?.shouldContinue;if(ai(e)||o?.()===!1)return;let a=${context}(e.ctx),s=n?.waitForParagraphs?[]:void 0,l=r!=="initial-viewport"&&r!=="hotkey-hover"&&e.isLargeDom&&controls.defer?.()?controls.defer():void 0;await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:a,shouldContinue:o,waitForParagraphs:n?.waitForParagraphs,shouldDeferSubtree:l,performancePhase:r,onParagraph:async u=>{if(o?.()===!1)return;let g=(async()=>{if(n?.shouldParseParagraph&&!n.shouldParseParagraph(u).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(u??null);await controls.onParagraph?.(u)})();s?.push(g),await g},engineCtx:e})),s&&await Promise.all(s)}`
+    ? `let i=e.readingRoot,o=i?()=>!${stopped}(e)&&i.contains(t)&&n?.shouldContinue?.()!==!1:n?.shouldContinue;if(${stopped}(e)||o?.()===!1)return;let a=${context}(e.ctx),s=n?.waitForParagraphs?[]:void 0,l=r!=="initial-viewport"&&r!=="hotkey-hover"&&e.isLargeDom&&controls.defer?.()?controls.defer():void 0;await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:a,shouldContinue:o,waitForParagraphs:n?.waitForParagraphs,shouldDeferSubtree:l,performancePhase:r,onParagraph:async u=>{if(o?.()===!1)return;let g=(async()=>{if(n?.shouldParseParagraph&&!n.shouldParseParagraph(u).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(u??null);await controls.onParagraph?.(u)})();s?.push(g),await g},engineCtx:e})),s&&await Promise.all(s)}`
     : deferred
     ? `let i=${context}(e.ctx),o=n?.waitForParagraphs?[]:void 0,a=r!=="initial-viewport"&&r!=="hotkey-hover"&&controls.defer?.()?controls.defer():void 0;await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:i,shouldContinue:n?.shouldContinue,waitForParagraphs:n?.waitForParagraphs,shouldDeferSubtree:a,performancePhase:r,onParagraph:async s=>{if(n?.shouldContinue?.()===!1)return;let c=(async()=>{if(n?.shouldParseParagraph&&!n.shouldParseParagraph(s).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(s??null);await controls.onParagraph?.(s)})();o?.push(c),await c},engineCtx:e})),o&&await Promise.all(o)}`
     : `let i=${context}(e.ctx);await ${timer}("initial_traverse_ms",()=>e.traverseContent({id:e.id,container:t,filterRule:i,shouldContinue:n?.shouldContinue,performancePhase:r,onParagraph:async o=>{if(n?.shouldContinue?.()===!1)return;if(n?.shouldParseParagraph&&!n.shouldParseParagraph(o).shouldParse){n.onParsed?.(null);return}n?.onParsed?.(o??null);await controls.onParagraph?.(o)},engineCtx:e}))}`;
   const initialize = reading
     ? `let ${engine}=controls.engine,${reading};
 function initEngine(e,t){let n=t?.readingRoot,r=n?{}:${engine}??{};n?${reading}=r:${engine}=r;r.traverseContent=${traverser},r.walkContainer=${traverser};r.ctx=e;r.readingRoot=n;return r}
-function Wl(){return ${engine}||null}
+function ${getter}(){return ${engine}||null}
 if(${engine})initEngine(${engine}.ctx);
-function ai(e){return controls.Yr(e)}`
+function ${stopped}(e){return controls.Yr(e)}`
     : `let ${engine}=controls.engine;const ${stopped}=controls.Yr;
 if(${engine}){${engine}.traverseContent=${traverser},${engine}.walkContainer=${traverser}}`;
   return `// @version ${version}
@@ -239,6 +240,12 @@ async function va(e,t,n,{readingHandoffUrl:r}={}){if(!n&&Bc()){!r&&t?.trigger!==
 function nextPage(){}
 `;
   if (version === "1.36.7") return source;
+  if (version === "1.36.8") {
+    const mapping = { XR: "v_", fl: "Ml", Gse: "Ele", mb: "xb", i_: "A_", Bc: "Wc", Cr: "Ir", Es: "Bs",
+      I: "M", P: "L", x: "w", w: "x", Wl: "eu" };
+    return source.replace("// @version 1.36.7", "// @version 1.36.8")
+      .replace(/\b(?:XR|fl|Gse|mb|i_|Bc|Cr|Es|I|P|x|w|Wl)\b/g, name => mapping[name]);
+  }
   return source.replace("// @version 1.36.7", "// @version 1.36.6")
     .replace(/\bXR\b/g, "p_").replace(/\bfl\b/g, "yl").replace(/\bGse\b/g, "sle")
     .replace(/\bmb\b/g, "Ab").replace(/\bi_\b/g, "T_").replace(/\bBc\b/g, "jc")

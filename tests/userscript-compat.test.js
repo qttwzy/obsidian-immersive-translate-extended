@@ -50,7 +50,7 @@ function lifecycleHarness(overrides = {}, source = actual1332HostLifecycleFixtur
   };
   const result = patchUserscriptHostLifecycleGuard(source);
   assert.equal(result.changed, true);
-  const names = /^\/\/ @version 1\.36\.[67]\b/.test(source) ? ["EHt", "va"] :
+  const names = /^\/\/ @version 1\.36\.[678]\b/.test(source) ? ["EHt", "va"] :
     /^\/\/ @version 1\.36\./.test(source) ? ["hWt", "pa"] :
     /^\/\/ @version 1\.35\.[1-4]\b/.test(source) ? ["E8t", "qo"] :
     /^\/\/ @version 1\.34\./.test(source) ? ["bSt", "vo"] : ["k1t", "fo"];
@@ -516,7 +516,7 @@ test("an old asynchronous previous-page restore cannot clear a reopened child se
   } finally { delete globalThis.__imtHostTranslationPolicy; }
 });
 
-for (const version of ["1.33.2", "1.33.3", "1.34.1", "1.34.4", "1.35.1", "1.35.2", "1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4", "1.36.5", "1.36.6", "1.36.7"]) {
+for (const version of ["1.33.2", "1.33.3", "1.34.1", "1.34.4", "1.35.1", "1.35.2", "1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4", "1.36.5", "1.36.6", "1.36.7", "1.36.8"]) {
   test(`region bridge ${version} scans only a new subtree and leaves old translation in place`, async () => {
     const h = regionHarness(version);
     const root = h.element(null, { marked: true });
@@ -799,7 +799,7 @@ test("the 1.36.4 profile pins the renamed trigger normalizer and the float-ball 
   assert.equal(patchUserscriptHostLifecycleGuard(actual1364HostLifecycleFixture()).changed, true);
 });
 
-for (const version of ["1.36.2", "1.36.3", "1.36.4", "1.36.5", "1.36.6", "1.36.7"]) {
+for (const version of ["1.36.2", "1.36.3", "1.36.4", "1.36.5", "1.36.6", "1.36.7", "1.36.8"]) {
   test(`the ${version} region bridge waits for paragraph parses and forwards cancellation`, async () => {
     const h = regionHarness(version);
     const root = h.element();
@@ -824,7 +824,7 @@ test("1.36.5 renamed lifecycle executes and still preserves generation", async (
   } finally { delete globalThis.__imtHostTranslationPolicy; }
 });
 
-for (const version of ["1.36.6", "1.36.7"]) {
+for (const version of ["1.36.6", "1.36.7", "1.36.8"]) {
   const fixture = () => actual136ReadingHostLifecycleFixture(version);
   const context = { translationService: "test", targetLanguage: "en", config: {} };
   test(`the ${version} lifecycle accepts a current host and rejects a stale generation before leaving reading mode`, async () => {
@@ -919,7 +919,7 @@ for (const version of ["1.36.6", "1.36.7"]) {
   });
   test(`the ${version} region bridge refuses a changed main-engine getter`, () => {
     const source = patchUserscriptHostContentBridge(hostRegionBridgeFixture(version)).source;
-    const changed = source.replace("function Wl(){return ", "function Wl(){return changed||");
+    const changed = source.replace("function " + (version === "1.36.8" ? "eu" : "Wl") + "(){return ", "function " + (version === "1.36.8" ? "eu" : "Wl") + "(){return changed||");
     assert.equal(patchUserscriptHostRegionBridge(changed).reason, "anchor-not-found");
   });
   test(`the ${version} lifecycle refuses a changed native gate cancellation binding`, () => {

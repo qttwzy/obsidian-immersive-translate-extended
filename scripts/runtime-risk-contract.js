@@ -1,6 +1,6 @@
 "use strict";
 
-// Monitoring-only evidence for the currently live-verified 1.36.7 profile.
+// Monitoring-only evidence for the currently live-verified 1.36.8 profile.
 // Parse the official script as data; never execute it or override its version.
 // Fingerprint directly integrated functions and dispatch arms rather than the
 // whole bundle. Unknown, missing, or ambiguous evidence is a risk, not a pass.
@@ -8,14 +8,14 @@ const acorn = require("acorn");
 const { createHash } = require("node:crypto");
 const { SUPPORTED_OFFICIAL_RUNTIME_VERSION, readRuntimeVersion } = require("../plugin/runtime-contract");
 
-const REFERENCE_PROFILE = "1.36.7";
+const REFERENCE_PROFILE = "1.36.8";
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
 const DIGEST_PATTERN = /^[a-f0-9]{64}$/;
 
 const FUNCTION_GROUPS = {
-  hostContentBridge: ["MHt", "EHt", "_p", "De", "fl", "FXe", "gle", "dle", "lle", "Het"],
-  lifecycleGuard: ["VXe", "tGt", "va", "$0e", "Fet", "mb", "XR", "Gse", "i_", "Bc", "Cr", "Es", "fn", "Zo", "B$e", "U$e", "C3e", "Dh"],
-  regionBridge: ["qS", "ky", "oJ", "Wl", "SLe", "ai", "bh", "oi", "ly", "rIe", "xX"],
+  hostContentBridge: ["qGt", "WGt", "Vp", "Ie", "Ml", "xet", "Kle", "Yle", "qle", "Att"],
+  lifecycleGuard: ["Met", "vqt", "Ea", "Fbe", "Stt", "xb", "v_", "Ele", "A_", "Wc", "Ir", "Bs", "bn", "ia", "TXe", "vXe", "cCe", "Bh"],
+  regionBridge: ["l2", "Fy", "NJ", "eu", "t7e", "gi", "Ch", "di", "yy", "BIe", "XX"],
 };
 const FUNCTION_NAMES = new Set(Object.values(FUNCTION_GROUPS).flat());
 const BRANCH_TESTS = {
@@ -27,7 +27,7 @@ const BRANCH_TESTS = {
   updateTargetLanguage: 'r==="updateTargetLanguage"',
 };
 const REGISTRATION_KEYS = ["getMiniConfig", "setMiniConfig", "switchTranslationMode", "translatePage", "updateTranslationThemeConfig"];
-const LIFECYCLE_BOUNDARY_NAMES = ["EHt", "tGt", "va", "$0e", "Fet"];
+const LIFECYCLE_BOUNDARY_NAMES = ["WGt", "vqt", "Ea", "Fbe", "Stt"];
 const REQUIRED_IDS = [
   ...FUNCTION_NAMES,
   ...Object.keys(BRANCH_TESTS).map(name => "dispatch:" + name),
@@ -42,14 +42,14 @@ const REQUIRED_IDS = [
 const RAW_ANCHORS = {
   lifecycleGate: /async function [A-Za-z_$][A-Za-z0-9_$]*\(\{isCancelled:e,passGate:t,preparePreviousPage:n,prepareCurrentPage:r,startSession:i\}\)\{/g,
   lifecycleParser: /function [A-Za-z_$][A-Za-z0-9_$]*\(e\)\{if\(!e\)return\{state:void 0,trigger:void 0,startedAt:void 0,floatBallStartId:void 0,documentTerminologyInput:void 0,enableObserver:void 0\}/g,
-  lifecyclePage: /async function [A-Za-z_$][A-Za-z0-9_$]*\(e,t,n,\{readingHandoffUrl:r\}=\{\}\)\{if\(!n&&Bc\(\)\)\{!r&&t\?\.trigger!=="auto"&&await Es\(\);return\}let i=!n&&t\?\.enableObserver===!1\?XR\(\):void 0;try\{let o=globalThis\.performance\?\.now\?\.\(\)\?\?Date\.now\(\)/g,
+  lifecyclePage: /async function [A-Za-z_$][A-Za-z0-9_$]*\(e,t,n,\{readingHandoffUrl:r\}=\{\}\)\{if\(!n&&Wc\(\)\)\{!r&&t\?\.trigger!=="auto"&&await Bs\(\);return\}let i=!n&&t\?\.enableObserver===!1\?v_\(\):void 0;try\{let o=globalThis\.performance\?\.now\?\.\(\)\?\?Date\.now\(\)/g,
   lifecycleContext: /let r=await [A-Za-z_$][A-Za-z0-9_$]*\(e,t\),i;/g,
   lifecycleRestore: /preparePreviousPage:async\(\)=>\{[A-Za-z_$][A-Za-z0-9_$]*\(\)!=="Original"&&await [A-Za-z_$][A-Za-z0-9_$]*\((?:!0)?\)\}/g,
-  regionWrapper: /async function [A-Za-z_$][A-Za-z0-9_$]*\(e,t,n,r\)\{let i=e\.readingRoot,o=i\?\(\)=>!ai\(e\)&&i\.contains\(t\)&&n\?\.shouldContinue\?\.\(\)!==!1:n\?\.shouldContinue;if\(ai\(e\)\|\|o\?\.\(\)===!1\)return;let a=oi\(e\.ctx\),s=n\?\.waitForParagraphs\?\[\]:void 0,l=[^;]{1,240};await ly\("initial_traverse_ms",\(\)=>e\.traverseContent\(/g,
-  traverseAssignment: "r.traverseContent=ky,r.walkContainer=ky",
-  engineGetter: "function Wl(){return Dn||null}",
-  engineInit: "let n=t?.readingRoot,r=n?{}:Dn??{};n?Eh=r:Dn=r;",
-  engineGetterName: "function Wl(",
+  regionWrapper: /async function [A-Za-z_$][A-Za-z0-9_$]*\(e,t,n,r\)\{let i=e\.readingRoot,o=i\?\(\)=>!gi\(e\)&&i\.contains\(t\)&&n\?\.shouldContinue\?\.\(\)!==!1:n\?\.shouldContinue;if\(gi\(e\)\|\|o\?\.\(\)===!1\)return;let a=di\(e\.ctx\),s=n\?\.waitForParagraphs\?\[\]:void 0,l=[^;]{1,240};await yy\("initial_traverse_ms",\(\)=>e\.traverseContent\(/g,
+  traverseAssignment: "r.traverseContent=Fy,r.walkContainer=Fy",
+  engineGetter: "function eu(){return kn||null}",
+  engineInit: "let n=t?.readingRoot,r=n?{}:kn??{};n?_h=r:kn=r;",
+  engineGetterName: "function eu(",
 };
 
 function digest(value) {
@@ -103,11 +103,11 @@ function collectEvidence(source) {
       const key = tests.get(textOf(source, node.test)) || (node.test.type === "SequenceExpression" ? tests.get(textOf(source, node.test.expressions.at(-1))) : undefined);
       if (key) add("dispatch:" + key, node, scopes, textOf(source, node.test) + "\n" + textOf(source, node.consequent));
     }
-    if (node.type === "AssignmentExpression" && node.left.type === "Identifier" && node.left.name === "Ir" &&
+    if (node.type === "AssignmentExpression" && node.left.type === "Identifier" && node.left.name === "Pr" &&
         node.right.type === "ObjectExpression" && node.right.properties.some(p => propKey(p) === "hasMark")) {
       add("region:marking", node, scopes);
     }
-    if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "FXe" && node.arguments[0]?.type === "ObjectExpression") {
+    if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "xet" && node.arguments[0]?.type === "ObjectExpression") {
       for (const property of node.arguments[0].properties) {
         const key = propKey(property);
         if (REGISTRATION_KEYS.includes(key)) add("registration:" + key, property, scopes);
@@ -154,13 +154,13 @@ function collectEvidence(source) {
     for (const [name, count] of Object.entries(counts)) if (count !== 1) failures.push("anchor:" + name + ":" + (count === 0 ? "missing" : "ambiguous"));
   }
   const context = Array.from(source.matchAll(RAW_ANCHORS.lifecycleContext));
-  const handler = matches.get("EHt");
+  const handler = matches.get("WGt");
   if (context.length === 1 && handler.length === 1) {
     const priorHandlers = Array.from(source.matchAll(/async function [A-Za-z_$][A-Za-z0-9_$]*\(e,t\)\{/g))
       .filter(match => match.index < context[0].index);
-    if (priorHandlers.at(-1)?.index !== handler[0].node.start) failures.push("EHt:raw-handler-binding");
+    if (priorHandlers.at(-1)?.index !== handler[0].node.start) failures.push("WGt:raw-handler-binding");
   }
-  if (countRaw(source, "async function Fet(e){") !== 1) failures.push("Fet:raw-restore-name");
+  if (countRaw(source, "async function Stt(e){") !== 1) failures.push("Stt:raw-restore-name");
   const rawFunctionNames = Object.fromEntries(Array.from(FUNCTION_NAMES).sort().map(name => [name, countRaw(source, "function " + name + "(")]));
   fingerprints["raw:production-anchors"] = digest(JSON.stringify({ counts, rawFunctionNames }));
   return { fingerprints, failures: failures.sort() };

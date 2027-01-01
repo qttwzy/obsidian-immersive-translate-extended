@@ -110,7 +110,7 @@ test("the 1.35.1 profile remains registered as a live-verified runtime", () => {
   assert.equal(resolved.profile, "1.35.1");
   assert.equal(resolved.evidence, "live-obsidian");
   assert.deepEqual(resolved.capabilities, { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false });
-  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.7");
+  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.8");
 });
 
 test("the 1.35.2 profile registers the current official runtime from its official script", () => {
@@ -120,7 +120,7 @@ test("the 1.35.2 profile registers the current official runtime from its officia
   assert.equal(resolved.evidence, "official-script");
   assert.deepEqual(resolved.capabilities, { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false });
   // The fallback remains pinned to the newest actually live-verified runtime.
-  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.7");
+  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.8");
 });
 
 for (const version of ["1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4", "1.36.5", "1.36.6"]) {
@@ -133,18 +133,18 @@ for (const version of ["1.35.3", "1.35.4", "1.36.2", "1.36.3", "1.36.4", "1.36.5
   });
 }
 
-test("1.36.7 is the live-verified fallback", () => {
+test("1.36.7 remains a live-verified profile", () => {
   const resolved = resolveRuntimeCompatibility("1.36.7");
   assert.equal(resolved.known, true);
   assert.equal(resolved.profile, "1.36.7");
   assert.equal(resolved.evidence, "live-obsidian");
   assert.deepEqual(resolved.capabilities, { hostContentBridge: true, lifecycleGuard: true, regionBridge: true, sidePanelWidth: false });
-  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.7");
+  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.8");
 });
 
 test("1.36.1 stays unregistered because its lifecycle anchor is ambiguous", () => {
   assert.equal(resolveRuntimeCompatibility("1.36.1").known, false);
-  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.7");
+  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.8");
 });
 
 test("a malformed metadata block is unreadable instead of falling back to a stray version line", () => {
@@ -189,4 +189,11 @@ test("each resolution returns an independent capability object", () => {
   first.capabilities.regionBridge = false;
   assert.equal(resolveRuntimeCompatibility("1.33.3").capabilities.regionBridge, true);
   assert.equal(RUNTIME_COMPAT_MATRIX.find((entry) => entry.version === "1.33.3").capabilities.regionBridge, true);
+});
+
+test("1.36.8 is the live-verified fallback", () => {
+  const result = resolveRuntimeCompatibility("1.36.8");
+  assert.equal(result.profile, "1.36.8");
+  assert.equal(result.evidence, "live-obsidian");
+  assert.equal(SUPPORTED_OFFICIAL_RUNTIME_VERSION, "1.36.8");
 });

@@ -215,17 +215,17 @@ test("parseArgs accepts the documented flags", () => {
 });
 
 test("alert email explains user impact, adaptation work, evidence and verification limits", () => {
-  const latest = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.8"));
+  const latest = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.9"));
   const message = formatRuntimeAlert(latest);
-  assert.match(formatRuntimeAlertTitle(latest), /v1\.36\.8 待适配验证，暂缓更新/);
-  assert.match(message, /^官方运行时 v1\.36\.8 尚未登记支持/);
+  assert.match(formatRuntimeAlertTitle(latest), /v1\.36\.9 待适配验证，暂缓更新/);
+  assert.match(message, /^官方运行时 v1\.36\.9 尚未登记支持/);
   assert.match(message, /静态检查结论，并非已确认的实机故障/);
-  assert.match(message, /已安装的 v1\.36\.7 不受此次上游脚本变化影响/);
+  assert.match(message, /已安装的 v1\.36\.8 不受此次上游脚本变化影响/);
   assert.match(message, /设置窗口自动翻译/);
   assert.match(message, /设置窗口新增内容/);
   assert.match(message, /侧栏宽度补丁[\s\S]*本来就不启用此补丁/);
   assert.match(message, /本次没有执行该功能的生产定位检查/);
-  assert.match(message, /建议继续使用 v1\.36\.7/);
+  assert.match(message, /建议继续使用 v1\.36\.8/);
   assert.match(message, /优先核查并适配/);
   assert.match(message, /适配建议[\s\S]*验收/);
   assert.match(message, /可比对指纹/);
@@ -268,28 +268,28 @@ test("the CLI emits neither report nor compatibility email if the remote source 
 });
 
 test("maintainer alert separates comparable evidence, missing or ambiguous IDs, and supplemental failures", () => {
-  const report = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.8"));
+  const report = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.9"));
   // A bounded synthetic diagnostic isolates rendering without claiming any
   // real upstream function semantics. Only one changed and two missing IDs.
   report.diagnostic = { ...report.diagnostic, checkedFingerprints: 50, expectedFingerprints: 52,
-    changed: ["MHt"], failures: ["EHt:missing", "qS:ambiguous", "anchor:regionWrapper:missing", "Fet:raw-restore-name"] };
+    changed: ["qGt"], failures: ["WGt:missing", "l2:ambiguous", "anchor:regionWrapper:missing", "Stt:raw-restore-name"] };
   const message = formatRuntimeAlert(report);
   assert.match(message, /50\/52 项可比对指纹：1 项变化、49 项一致，另有 2 项无法比对/);
   assert.match(message, /宿主内容桥[\s\S]*可比对 9\/10 项，其中 1 项指纹变化；1 项未取得比对结果/);
-  assert.match(message, /指纹变化：`MHt`/);
-  assert.match(message, /旧定位未找到：`EHt`/);
-  assert.match(message, /定位不唯一：`qS`/);
+  assert.match(message, /指纹变化：`qGt`/);
+  assert.match(message, /旧定位未找到：`WGt`/);
+  assert.match(message, /定位不唯一：`l2`/);
   assert.match(message, /补充定位异常（不重复计入 52 项分母）/);
   assert.match(message, /区域遍历包装函数 `regionWrapper`：旧定位未找到/);
-  assert.match(message, /`Fet`：恢复函数名定位不满足旧规则/);
-  assert.doesNotMatch(message, /EHt:missing|qS:ambiguous|anchor:regionWrapper:missing/);
-  assert.equal((message.match(/`EHt`/g) || []).length, 1);
-  assert.equal((message.match(/`qS`/g) || []).length, 1);
-  assert.equal((message.match(/`Fet`/g) || []).length, 1);
+  assert.match(message, /`Stt`：恢复函数名定位不满足旧规则/);
+  assert.doesNotMatch(message, /WGt:missing|l2:ambiguous|anchor:regionWrapper:missing/);
+  assert.equal((message.match(/`WGt`/g) || []).length, 1);
+  assert.equal((message.match(/`l2`/g) || []).length, 1);
+  assert.equal((message.match(/`Stt`/g) || []).length, 1);
 });
 
 test("unparseable diagnostic is not misreported as missing every old identifier", () => {
-  const report = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.8"));
+  const report = buildRuntimeCompatReport(actual1328HostBridgeFixture().replace("1.32.8", "1.36.9"));
   report.diagnostic = { ...report.diagnostic, checkedFingerprints: 0, expectedFingerprints: 52,
     changed: [], failures: ["static-parse-failed"] };
   const message = formatRuntimeAlert(report);
